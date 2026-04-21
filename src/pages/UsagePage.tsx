@@ -37,7 +37,9 @@ import {
   getModelNamesFromUsage,
   getApiStats,
   getModelStats,
+  getUsageApiOptions,
   filterUsageByTimeRange,
+  filterUsageByApiKey,
   type UsageTimeRange
 } from '@/utils/usage';
 import styles from './UsagePage.module.scss';
@@ -56,8 +58,10 @@ ChartJS.register(
 
 const CHART_LINES_STORAGE_KEY = 'cli-proxy-usage-chart-lines-v1';
 const TIME_RANGE_STORAGE_KEY = 'cli-proxy-usage-time-range-v1';
+const API_FILTER_STORAGE_KEY = 'cli-proxy-usage-api-filter-v1';
 const DEFAULT_CHART_LINES = ['all'];
 const DEFAULT_TIME_RANGE: UsageTimeRange = '24h';
+const ALL_APIS_FILTER = '__all__';
 const MAX_CHART_LINES = 9;
 const TIME_RANGE_OPTIONS: ReadonlyArray<{ value: UsageTimeRange; labelKey: string }> = [
   { value: 'all', labelKey: 'usage_stats.range_all' },
@@ -115,6 +119,17 @@ const loadTimeRange = (): UsageTimeRange => {
   }
 };
 
+const loadApiFilter = (): string => {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return ALL_APIS_FILTER;
+    }
+    return localStorage.getItem(API_FILTER_STORAGE_KEY) || ALL_APIS_FILTER;
+  } catch {
+    return ALL_APIS_FILTER;
+  }
+};
+
 export function UsagePage() {
   const { t } = useTranslation();
   const isMobile = useMediaQuery('(max-width: 768px)');
@@ -144,6 +159,7 @@ export function UsagePage() {
   // Chart lines state
   const [chartLines, setChartLines] = useState<string[]>(loadChartLines);
   const [timeRange, setTimeRange] = useState<UsageTimeRange>(loadTimeRange);
+  const [apiFilter, setApiFilter] = useState<string>(loadApiFilter);
 
   const timeRangeOptions = useMemo(
     () =>
@@ -155,9 +171,20 @@ export function UsagePage() {
   );
 
   const filteredUsage = useMemo(
-    () => (usage ? filterUsageByTimeRange(usage, timeRange) : null),
-    [usage, timeRange]
+    () => {
+      if (!usage) return null;
+      const timeFiltered = filterUsageByTimeRange(usage, timeRange);
+      return filterUsageByApiKey(timeFiltered, apiFilter === ALL_APIS_FILTER ? '' : apiFilter);
+    },
+    [usage, timeRange, apiFilter]
   );
+  const apiFilterOptions = useMemo(() => {
+    const options = getUsageApiOptions(usage).map((option) => ({
+      value: option.value,
+      label: option.label
+    }));
+    return [{ value: ALL_APIS_FILTER, label: t('usage_stats.api_filter_all') }, ...options];
+  }, [usage, t]);
   const hourWindowHours =
     timeRange === 'all' ? undefined : HOUR_WINDOW_BY_TIME_RANGE[timeRange];
 
@@ -186,6 +213,24 @@ export function UsagePage() {
       // Ignore storage errors.
     }
   }, [timeRange]);
+
+  useEffect(() => {
+    try {
+      if (typeof localStorage === 'undefined') {
+        return;
+      }
+      localStorage.setItem(API_FILTER_STORAGE_KEY, apiFilter);
+    } catch {
+      // Ignore storage errors.
+    }
+  }, [apiFilter]);
+
+  useEffect(() => {
+    if (apiFilter === ALL_APIS_FILTER) return;
+    if (!apiFilterOptions.some((option) => option.value === apiFilter)) {
+      setApiFilter(ALL_APIS_FILTER);
+    }
+  }, [apiFilter, apiFilterOptions]);
 
   const nowMs = lastRefreshedAt?.getTime() ?? 0;
 
@@ -244,6 +289,17 @@ export function UsagePage() {
               onChange={(value) => setTimeRange(value as UsageTimeRange)}
               className={styles.timeRangeSelectControl}
               ariaLabel={t('usage_stats.range_filter')}
+              fullWidth={false}
+            />
+          </div>
+          <div className={styles.timeRangeGroup}>
+            <span className={styles.timeRangeLabel}>{t('usage_stats.api_filter')}</span>
+            <Select
+              value={apiFilter}
+              options={apiFilterOptions}
+              onChange={(value) => setApiFilter(value)}
+              className={styles.timeRangeSelectControl}
+              ariaLabel={t('usage_stats.api_filter')}
               fullWidth={false}
             />
           </div>

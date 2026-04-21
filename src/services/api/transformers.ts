@@ -1,5 +1,6 @@
 import type {
   ApiKeyEntry,
+  AccessApiKey,
   CloakConfig,
   GeminiKeyConfig,
   ModelAlias,
@@ -187,6 +188,24 @@ const normalizeProviderKeyConfig = (item: unknown): ProviderKeyConfig | null => 
   }
 
   return config;
+};
+
+const normalizeAccessApiKey = (item: unknown): AccessApiKey | null => {
+  if (typeof item === 'string') {
+    const key = item.trim();
+    return key ? { key } : null;
+  }
+
+  const record = isRecord(item) ? item : null;
+  if (!record) return null;
+
+  const keyRaw = record.key ?? record.Key ?? record['api-key'] ?? record.apiKey;
+  const key = typeof keyRaw === 'string' ? keyRaw.trim() : String(keyRaw ?? '').trim();
+  if (!key) return null;
+
+  const nameRaw = record.name ?? record.Name ?? record['api-key-name'] ?? record.apiKeyName;
+  const name = typeof nameRaw === 'string' ? nameRaw.trim() : String(nameRaw ?? '').trim();
+  return name ? { name, key } : { key };
 };
 
 const normalizeGeminiKeyConfig = (item: unknown): GeminiKeyConfig | null => {
@@ -423,7 +442,9 @@ export const normalizeConfigResponse = (raw: unknown): Config => {
   }
   const apiKeysRaw = raw['api-keys'] ?? raw.apiKeys;
   if (Array.isArray(apiKeysRaw)) {
-    config.apiKeys = apiKeysRaw.map((key) => String(key)).filter((key) => key.trim() !== '');
+    config.apiKeys = apiKeysRaw
+      .map((item) => normalizeAccessApiKey(item))
+      .filter(Boolean) as AccessApiKey[];
   }
 
   const geminiList = raw['gemini-api-key'] ?? raw.geminiApiKey ?? raw.geminiApiKeys;

@@ -103,6 +103,13 @@ export interface ModelStatsSummary {
   latencySampleCount: number;
 }
 
+export interface UsageApiOption {
+  value: string;
+  label: string;
+  name: string;
+  maskedKey: string;
+}
+
 export type UsageTimeRange = '7h' | '24h' | '7d' | 'all';
 
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
@@ -248,6 +255,73 @@ export function filterUsageByTimeRange<T>(
     ...usageRecord,
     ...toUsageSummaryFields(totalSummary),
     apis: filteredApis,
+  } as T;
+}
+
+const getUsageApiName = (apiEntry: unknown): string => {
+  const record = isRecord(apiEntry) ? apiEntry : null;
+  const name = record?.name;
+  return typeof name === 'string' ? name.trim() : '';
+};
+
+export function formatUsageApiLabel(apiKey: string, apiEntry: unknown): string {
+  const name = getUsageApiName(apiEntry);
+  const maskedKey = maskUsageSensitiveValue(apiKey) || apiKey;
+  return name ? `${name} (${maskedKey})` : maskedKey;
+}
+
+export function getUsageApiOptions(usageData: unknown): UsageApiOption[] {
+  const apis = getApisRecord(usageData);
+  if (!apis) return [];
+
+  return Object.entries(apis)
+    .map(([apiKey, apiEntry]) => {
+      const name = getUsageApiName(apiEntry);
+      const maskedKey = maskUsageSensitiveValue(apiKey) || apiKey;
+      return {
+        value: apiKey,
+        label: name ? `${name} (${maskedKey})` : maskedKey,
+        name,
+        maskedKey,
+      };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export function filterUsageByApiKey<T>(usageData: T, apiKey: string): T {
+  const selectedApiKey = apiKey.trim();
+  if (!selectedApiKey) return usageData;
+
+  const usageRecord = isRecord(usageData) ? usageData : null;
+  const apis = getApisRecord(usageData);
+  const apiEntry = apis?.[selectedApiKey];
+  if (!usageRecord || !apis || !isRecord(apiEntry)) {
+    return usageData;
+  }
+
+  const totalRequests = Number(apiEntry.total_requests) || 0;
+  const totalTokens = Number(apiEntry.total_tokens) || 0;
+  let successCount = Number(apiEntry.success_count) || 0;
+  let failureCount = Number(apiEntry.failure_count) || 0;
+
+  if (successCount === 0 && failureCount === 0) {
+    const details = collectUsageDetails({ apis: { [selectedApiKey]: apiEntry } });
+    details.forEach((detail) => {
+      if (detail.failed) {
+        failureCount += 1;
+      } else {
+        successCount += 1;
+      }
+    });
+  }
+
+  return {
+    ...usageRecord,
+    total_requests: totalRequests,
+    success_count: successCount,
+    failure_count: failureCount,
+    total_tokens: totalTokens,
+    apis: { [selectedApiKey]: apiEntry },
   } as T;
 }
 
@@ -962,7 +1036,7 @@ export function getApiStats(
       : derivedFailureCount;
 
     result.push({
-      endpoint: maskUsageSensitiveValue(endpoint) || endpoint,
+      endpoint: formatUsageApiLabel(endpoint, apiData),
       totalRequests: Number(apiData.total_requests) || 0,
       successCount,
       failureCount,
