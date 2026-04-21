@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useReducer } from 'react';
 import { isMap, parse as parseYaml, parseDocument } from 'yaml';
 import type {
+  VisualAccessApiKey,
   PayloadFilterRule,
   PayloadParamEntry,
   PayloadParamValueType,
@@ -16,10 +17,10 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-function extractApiKeyValue(raw: unknown): string | null {
+function extractApiKeyEntry(raw: unknown): VisualAccessApiKey | null {
   if (typeof raw === 'string') {
     const trimmed = raw.trim();
-    return trimmed ? trimmed : null;
+    return trimmed ? { name: '', key: trimmed } : null;
   }
 
   const record = asRecord(raw);
@@ -29,39 +30,43 @@ function extractApiKeyValue(raw: unknown): string | null {
   for (const candidate of candidates) {
     if (typeof candidate === 'string') {
       const trimmed = candidate.trim();
-      if (trimmed) return trimmed;
+      if (trimmed) {
+        const nameRaw = record.name ?? record.Name ?? record['api-key-name'] ?? record.apiKeyName;
+        const name = typeof nameRaw === 'string' ? nameRaw.trim() : String(nameRaw ?? '').trim();
+        return { name, key: trimmed };
+      }
     }
   }
 
   return null;
 }
 
-function parseApiKeysText(raw: unknown): string {
-  if (!Array.isArray(raw)) return '';
+function parseApiKeys(raw: unknown): VisualAccessApiKey[] {
+  if (!Array.isArray(raw)) return [];
 
-  const keys: string[] = [];
+  const keys: VisualAccessApiKey[] = [];
   for (const item of raw) {
-    const key = extractApiKeyValue(item);
-    if (key) keys.push(key);
+    const entry = extractApiKeyEntry(item);
+    if (entry) keys.push(entry);
   }
-  return keys.join('\n');
+  return keys;
 }
 
-function resolveApiKeysText(parsed: Record<string, unknown>): string {
+function resolveApiKeys(parsed: Record<string, unknown>): VisualAccessApiKey[] {
   if (Object.prototype.hasOwnProperty.call(parsed, 'api-keys')) {
-    return parseApiKeysText(parsed['api-keys']);
+    return parseApiKeys(parsed['api-keys']);
   }
 
   const auth = asRecord(parsed.auth);
   const providers = asRecord(auth?.providers);
   const configApiKeyProvider = asRecord(providers?.['config-api-key']);
-  if (!configApiKeyProvider) return '';
+  if (!configApiKeyProvider) return [];
 
   if (Object.prototype.hasOwnProperty.call(configApiKeyProvider, 'api-key-entries')) {
-    return parseApiKeysText(configApiKeyProvider['api-key-entries']);
+    return parseApiKeys(configApiKeyProvider['api-key-entries']);
   }
 
-  return parseApiKeysText(configApiKeyProvider['api-keys']);
+  return parseApiKeys(configApiKeyProvider['api-keys']);
 }
 
 type YamlDocument = ReturnType<typeof parseDocument>;
@@ -241,6 +246,18 @@ function arePayloadRulesEqual(left: PayloadRule[], right: PayloadRule[]): boolea
     if (a.id !== b.id) return false;
     if (!arePayloadModelEntriesEqual(a.models, b.models)) return false;
     if (!arePayloadParamEntriesEqual(a.params, b.params)) return false;
+  }
+  return true;
+}
+
+function areAccessApiKeysEqual(left: VisualAccessApiKey[], right: VisualAccessApiKey[]): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i];
+    const b = right[i];
+    if (!a || !b) return false;
+    if (a.name !== b.name || a.key !== b.key) return false;
   }
   return true;
 }
@@ -584,8 +601,8 @@ function getNextDirtyFields(
   if (Object.prototype.hasOwnProperty.call(patch, 'authDir')) {
     updateDirty('authDir', nextValues.authDir === baselineValues.authDir);
   }
-  if (Object.prototype.hasOwnProperty.call(patch, 'apiKeysText')) {
-    updateDirty('apiKeysText', nextValues.apiKeysText === baselineValues.apiKeysText);
+  if (Object.prototype.hasOwnProperty.call(patch, 'apiKeys')) {
+    updateDirty('apiKeys', areAccessApiKeysEqual(nextValues.apiKeys, baselineValues.apiKeys));
   }
   if (Object.prototype.hasOwnProperty.call(patch, 'debug')) {
     updateDirty('debug', nextValues.debug === baselineValues.debug);
@@ -828,7 +845,7 @@ export function useVisualConfig() {
               : '',
 
         authDir: typeof parsed['auth-dir'] === 'string' ? parsed['auth-dir'] : '',
-        apiKeysText: resolveApiKeysText(parsed),
+        apiKeys: resolveApiKeys(parsed),
 
         debug: Boolean(parsed.debug),
         commercialMode: Boolean(parsed['commercial-mode']),
@@ -933,10 +950,9 @@ export function useVisualConfig() {
         }
 
         setStringInDoc(doc, ['auth-dir'], values.authDir);
-        const apiKeys = values.apiKeysText
-          .split('\n')
-          .map((key) => key.trim())
-          .filter(Boolean);
+        const apiKeys = values.apiKeys
+          .map((entry) => ({ name: entry.name.trim(), key: entry.key.trim() }))
+          .filter((entry) => entry.key);
         if (apiKeys.length > 0) {
           doc.setIn(['api-keys'], apiKeys);
         } else if (docHas(doc, ['api-keys'])) {

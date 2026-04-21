@@ -12,6 +12,11 @@ export interface QuotaExceededConfig {
   antigravityCredits?: boolean;
 }
 
+export interface AccessApiKey {
+  name?: string;
+  key: string;
+}
+
 export interface Config {
   debug?: boolean;
   proxyUrl?: string;
@@ -24,7 +29,7 @@ export interface Config {
   wsAuth?: boolean;
   forceModelPrefix?: boolean;
   routingStrategy?: string;
-  apiKeys?: string[];
+  apiKeys?: AccessApiKey[];
   ampcode?: AmpcodeConfig;
   geminiApiKeys?: GeminiKeyConfig[];
   codexApiKeys?: ProviderKeyConfig[];

@@ -7,6 +7,7 @@ import { useNotificationStore } from '@/stores';
 import styles from './VisualConfigEditor.module.scss';
 import { copyToClipboard } from '@/utils/clipboard';
 import type {
+  VisualAccessApiKey,
   PayloadFilterRule,
   PayloadModelEntry,
   PayloadParamEntry,
@@ -163,18 +164,14 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
   disabled,
   onChange,
 }: {
-  value: string;
+  value: VisualAccessApiKey[];
   disabled?: boolean;
-  onChange: (nextValue: string) => void;
+  onChange: (nextValue: VisualAccessApiKey[]) => void;
 }) {
   const { t } = useTranslation();
   const showNotification = useNotificationStore((state) => state.showNotification);
   const apiKeys = useMemo(
-    () =>
-      value
-        .split('\n')
-        .map((key) => key.trim())
-        .filter(Boolean),
+    () => value.map((entry) => ({ name: entry.name.trim(), key: entry.key.trim() })).filter((entry) => entry.key),
     [value]
   );
   const [apiKeyIds, setApiKeyIds] = useState(() => apiKeys.map(() => makeClientId()));
@@ -192,7 +189,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
   const apiKeyErrorId = `${apiKeyInputId}-error`;
   const [modalOpen, setModalOpen] = useState(false);
   const [editingApiKeyId, setEditingApiKeyId] = useState<string | null>(null);
-  const [inputValue, setInputValue] = useState('');
+  const [nameValue, setNameValue] = useState('');
+  const [keyValue, setKeyValue] = useState('');
   const [formError, setFormError] = useState('');
 
   function generateSecureApiKey(): string {
@@ -204,7 +202,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
 
   const openAddModal = () => {
     setEditingApiKeyId(null);
-    setInputValue('');
+    setNameValue('');
+    setKeyValue('');
     setFormError('');
     setModalOpen(true);
   };
@@ -212,20 +211,22 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
   const openEditModal = (apiKeyId: string) => {
     const editingIndex = renderApiKeyIds.findIndex((id) => id === apiKeyId);
     setEditingApiKeyId(apiKeyId);
-    setInputValue(apiKeys[editingIndex] ?? '');
+    setNameValue(apiKeys[editingIndex]?.name ?? '');
+    setKeyValue(apiKeys[editingIndex]?.key ?? '');
     setFormError('');
     setModalOpen(true);
   };
 
   const closeModal = () => {
     setModalOpen(false);
-    setInputValue('');
+    setNameValue('');
+    setKeyValue('');
     setEditingApiKeyId(null);
     setFormError('');
   };
 
-  const updateApiKeys = (nextKeys: string[]) => {
-    onChange(nextKeys.join('\n'));
+  const updateApiKeys = (nextKeys: VisualAccessApiKey[]) => {
+    onChange(nextKeys);
   };
 
   const handleDelete = (apiKeyId: string) => {
@@ -236,12 +237,13 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
   };
 
   const handleSave = () => {
-    const trimmed = inputValue.trim();
-    if (!trimmed) {
+    const name = nameValue.trim();
+    const key = keyValue.trim();
+    if (!key) {
       setFormError(t('config_management.visual.api_keys.error_empty'));
       return;
     }
-    if (!isValidApiKeyCharset(trimmed)) {
+    if (!isValidApiKeyCharset(key)) {
       setFormError(t('config_management.visual.api_keys.error_invalid'));
       return;
     }
@@ -251,8 +253,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
       : -1;
     const nextKeys =
       editingApiKeyId === null
-        ? [...apiKeys, trimmed]
-        : apiKeys.map((key, idx) => (idx === editingIndex ? trimmed : key));
+        ? [...apiKeys, { name, key }]
+        : apiKeys.map((entry, idx) => (idx === editingIndex ? { name, key } : entry));
     if (editingApiKeyId === null) {
       setApiKeyIds([...renderApiKeyIds, makeClientId()]);
     }
@@ -269,7 +271,7 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
   };
 
   const handleGenerate = () => {
-    setInputValue(generateSecureApiKey());
+    setKeyValue(generateSecureApiKey());
     setFormError('');
   };
 
@@ -287,19 +289,19 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
       ) : (
         <div className="item-list" style={{ marginTop: 4 }}>
           {apiKeys.map((key, index) => (
-            <div key={renderApiKeyIds[index] ?? `${key}-${index}`} className="item-row">
+            <div key={renderApiKeyIds[index] ?? `${key.key}-${index}`} className="item-row">
               <div className="item-meta">
                 <div className="pill">#{index + 1}</div>
                 <div className="item-title">
-                  {t('config_management.visual.api_keys.input_label')}
+                  {key.name || t('config_management.visual.api_keys.unnamed')}
                 </div>
-                <div className="item-subtitle">{maskApiKey(String(key || ''))}</div>
+                <div className="item-subtitle">{maskApiKey(String(key.key || ''))}</div>
               </div>
               <div className="item-actions">
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => handleCopy(key)}
+                  onClick={() => handleCopy(key.key)}
                   disabled={disabled}
                 >
                   {t('common.copy')}
@@ -350,6 +352,19 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
         }
       >
         <div className="form-group">
+          <label htmlFor={`${apiKeyInputId}-name`}>
+            {t('config_management.visual.api_keys.name_label')}
+          </label>
+          <input
+            id={`${apiKeyInputId}-name`}
+            className="input"
+            placeholder={t('config_management.visual.api_keys.name_placeholder')}
+            value={nameValue}
+            onChange={(e) => setNameValue(e.target.value)}
+            disabled={disabled}
+          />
+        </div>
+        <div className="form-group">
           <label htmlFor={apiKeyInputId}>
             {t('config_management.visual.api_keys.input_label')}
           </label>
@@ -358,8 +373,8 @@ export const ApiKeysCardEditor = memo(function ApiKeysCardEditor({
               id={apiKeyInputId}
               className="input"
               placeholder={t('config_management.visual.api_keys.input_placeholder')}
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
+              value={keyValue}
+              onChange={(e) => setKeyValue(e.target.value)}
               disabled={disabled}
               aria-describedby={formError ? `${apiKeyErrorId} ${apiKeyHintId}` : apiKeyHintId}
               aria-invalid={Boolean(formError)}
