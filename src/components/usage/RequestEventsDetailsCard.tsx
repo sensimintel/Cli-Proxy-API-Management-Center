@@ -15,6 +15,8 @@ import {
   extractLatencyMs,
   extractTotalTokens,
   formatDurationMs,
+  getCacheCreationTokens,
+  getCacheReadTokens,
   LATENCY_SOURCE_FIELD,
   normalizeAuthIndex,
 } from '@/utils/usage';
@@ -40,6 +42,8 @@ type RequestEventRow = {
   inputTokens: number;
   outputTokens: number;
   reasoningTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
   cachedTokens: number;
   totalTokens: number;
 };
@@ -154,10 +158,9 @@ export function RequestEventsDetailsCard({
         const inputTokens = Math.max(toNumber(detail.tokens?.input_tokens), 0);
         const outputTokens = Math.max(toNumber(detail.tokens?.output_tokens), 0);
         const reasoningTokens = Math.max(toNumber(detail.tokens?.reasoning_tokens), 0);
-        const cachedTokens = Math.max(
-          Math.max(toNumber(detail.tokens?.cached_tokens), 0),
-          Math.max(toNumber(detail.tokens?.cache_tokens), 0)
-        );
+        const cacheReadTokens = getCacheReadTokens(detail.tokens);
+        const cacheCreationTokens = getCacheCreationTokens(detail.tokens);
+        const cachedTokens = cacheReadTokens + cacheCreationTokens;
         const totalTokens = Math.max(
           toNumber(detail.tokens?.total_tokens),
           extractTotalTokens(detail)
@@ -180,6 +183,8 @@ export function RequestEventsDetailsCard({
           inputTokens,
           outputTokens,
           reasoningTokens,
+          cacheReadTokens,
+          cacheCreationTokens,
           cachedTokens,
           totalTokens,
         };
@@ -322,7 +327,8 @@ export function RequestEventsDetailsCard({
       'input_tokens',
       'output_tokens',
       'reasoning_tokens',
-      'cached_tokens',
+      'cache_read_input_tokens',
+      'cache_creation_input_tokens',
       'total_tokens',
     ];
 
@@ -338,7 +344,8 @@ export function RequestEventsDetailsCard({
         row.inputTokens,
         row.outputTokens,
         row.reasoningTokens,
-        row.cachedTokens,
+        row.cacheReadTokens,
+        row.cacheCreationTokens,
         row.totalTokens,
       ]
         .map((value) => encodeCsv(value))
@@ -368,6 +375,8 @@ export function RequestEventsDetailsCard({
         input_tokens: row.inputTokens,
         output_tokens: row.outputTokens,
         reasoning_tokens: row.reasoningTokens,
+        cache_read_input_tokens: row.cacheReadTokens,
+        cache_creation_input_tokens: row.cacheCreationTokens,
         cached_tokens: row.cachedTokens,
         total_tokens: row.totalTokens,
       },
@@ -495,7 +504,8 @@ export function RequestEventsDetailsCard({
                   <th>{t('usage_stats.input_tokens')}</th>
                   <th>{t('usage_stats.output_tokens')}</th>
                   <th>{t('usage_stats.reasoning_tokens')}</th>
-                  <th>{t('usage_stats.cached_tokens')}</th>
+                  <th>{t('usage_stats.cache_read_tokens')}</th>
+                  <th>{t('usage_stats.cache_creation_tokens')}</th>
                   <th>{t('usage_stats.total_tokens')}</th>
                 </tr>
               </thead>
@@ -532,7 +542,8 @@ export function RequestEventsDetailsCard({
                     <td>{row.inputTokens.toLocaleString()}</td>
                     <td>{row.outputTokens.toLocaleString()}</td>
                     <td>{row.reasoningTokens.toLocaleString()}</td>
-                    <td>{row.cachedTokens.toLocaleString()}</td>
+                    <td>{row.cacheReadTokens.toLocaleString()}</td>
+                    <td>{row.cacheCreationTokens.toLocaleString()}</td>
                     <td>{row.totalTokens.toLocaleString()}</td>
                   </tr>
                 ))}
