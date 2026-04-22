@@ -25,25 +25,33 @@ export function PriceSettingsCard({
   const [selectedModel, setSelectedModel] = useState('');
   const [promptPrice, setPromptPrice] = useState('');
   const [completionPrice, setCompletionPrice] = useState('');
-  const [cachePrice, setCachePrice] = useState('');
+  const [cacheReadPrice, setCacheReadPrice] = useState('');
+  const [cacheCreationPrice, setCacheCreationPrice] = useState('');
 
   // Edit modal state
   const [editModel, setEditModel] = useState<string | null>(null);
   const [editPrompt, setEditPrompt] = useState('');
   const [editCompletion, setEditCompletion] = useState('');
-  const [editCache, setEditCache] = useState('');
+  const [editCacheRead, setEditCacheRead] = useState('');
+  const [editCacheCreation, setEditCacheCreation] = useState('');
 
   const handleSavePrice = () => {
     if (!selectedModel) return;
     const prompt = parseFloat(promptPrice) || 0;
     const completion = parseFloat(completionPrice) || 0;
-    const cache = cachePrice.trim() === '' ? prompt : parseFloat(cachePrice) || 0;
-    const newPrices = { ...modelPrices, [selectedModel]: { prompt, completion, cache } };
+    const cache_read = cacheReadPrice.trim() === '' ? prompt : parseFloat(cacheReadPrice) || 0;
+    const cache_creation =
+      cacheCreationPrice.trim() === '' ? prompt : parseFloat(cacheCreationPrice) || 0;
+    const newPrices = {
+      ...modelPrices,
+      [selectedModel]: { prompt, completion, cache_read, cache_creation },
+    };
     onPricesChange(newPrices);
     setSelectedModel('');
     setPromptPrice('');
     setCompletionPrice('');
-    setCachePrice('');
+    setCacheReadPrice('');
+    setCacheCreationPrice('');
   };
 
   const handleDeletePrice = (model: string) => {
@@ -57,15 +65,21 @@ export function PriceSettingsCard({
     setEditModel(model);
     setEditPrompt(price?.prompt?.toString() || '');
     setEditCompletion(price?.completion?.toString() || '');
-    setEditCache(price?.cache?.toString() || '');
+    setEditCacheRead(price?.cache_read?.toString() || '');
+    setEditCacheCreation(price?.cache_creation?.toString() || '');
   };
 
   const handleSaveEdit = () => {
     if (!editModel) return;
     const prompt = parseFloat(editPrompt) || 0;
     const completion = parseFloat(editCompletion) || 0;
-    const cache = editCache.trim() === '' ? prompt : parseFloat(editCache) || 0;
-    const newPrices = { ...modelPrices, [editModel]: { prompt, completion, cache } };
+    const cache_read = editCacheRead.trim() === '' ? prompt : parseFloat(editCacheRead) || 0;
+    const cache_creation =
+      editCacheCreation.trim() === '' ? prompt : parseFloat(editCacheCreation) || 0;
+    const newPrices = {
+      ...modelPrices,
+      [editModel]: { prompt, completion, cache_read, cache_creation },
+    };
     onPricesChange(newPrices);
     setEditModel(null);
   };
@@ -76,11 +90,13 @@ export function PriceSettingsCard({
     if (price) {
       setPromptPrice(price.prompt.toString());
       setCompletionPrice(price.completion.toString());
-      setCachePrice(price.cache.toString());
+      setCacheReadPrice(price.cache_read.toString());
+      setCacheCreationPrice(price.cache_creation.toString());
     } else {
       setPromptPrice('');
       setCompletionPrice('');
-      setCachePrice('');
+      setCacheReadPrice('');
+      setCacheCreationPrice('');
     }
   };
 
@@ -128,11 +144,21 @@ export function PriceSettingsCard({
               />
             </div>
             <div className={styles.formField}>
-              <label>{t('usage_stats.model_price_cache')} ($/1M)</label>
+              <label>{t('usage_stats.model_price_cache_read')} ($/1M)</label>
               <Input
                 type="number"
-                value={cachePrice}
-                onChange={(e) => setCachePrice(e.target.value)}
+                value={cacheReadPrice}
+                onChange={(e) => setCacheReadPrice(e.target.value)}
+                placeholder="0.00"
+                step="0.0001"
+              />
+            </div>
+            <div className={styles.formField}>
+              <label>{t('usage_stats.model_price_cache_creation')} ($/1M)</label>
+              <Input
+                type="number"
+                value={cacheCreationPrice}
+                onChange={(e) => setCacheCreationPrice(e.target.value)}
                 placeholder="0.00"
                 step="0.0001"
               />
@@ -160,7 +186,12 @@ export function PriceSettingsCard({
                         {t('usage_stats.model_price_completion')}: ${price.completion.toFixed(4)}/1M
                       </span>
                       <span>
-                        {t('usage_stats.model_price_cache')}: ${price.cache.toFixed(4)}/1M
+                        {t('usage_stats.model_price_cache_read')}: $
+                        {price.cache_read.toFixed(4)}/1M
+                      </span>
+                      <span>
+                        {t('usage_stats.model_price_cache_creation')}: $
+                        {price.cache_creation.toFixed(4)}/1M
                       </span>
                     </div>
                   </div>
@@ -220,11 +251,21 @@ export function PriceSettingsCard({
             />
           </div>
           <div className={styles.formField}>
-            <label>{t('usage_stats.model_price_cache')} ($/1M)</label>
+            <label>{t('usage_stats.model_price_cache_read')} ($/1M)</label>
             <Input
               type="number"
-              value={editCache}
-              onChange={(e) => setEditCache(e.target.value)}
+              value={editCacheRead}
+              onChange={(e) => setEditCacheRead(e.target.value)}
+              placeholder="0.00"
+              step="0.0001"
+            />
+          </div>
+          <div className={styles.formField}>
+            <label>{t('usage_stats.model_price_cache_creation')} ($/1M)</label>
+            <Input
+              type="number"
+              value={editCacheCreation}
+              onChange={(e) => setEditCacheCreation(e.target.value)}
               placeholder="0.00"
               step="0.0001"
             />

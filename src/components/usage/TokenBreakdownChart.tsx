@@ -15,11 +15,18 @@ import styles from '@/pages/UsagePage.module.scss';
 const TOKEN_COLORS: Record<TokenCategory, { border: string; bg: string }> = {
   input: { border: '#8b8680', bg: 'rgba(139, 134, 128, 0.25)' },
   output: { border: '#22c55e', bg: 'rgba(34, 197, 94, 0.25)' },
-  cached: { border: '#f59e0b', bg: 'rgba(245, 158, 11, 0.25)' },
+  cache_read: { border: '#f59e0b', bg: 'rgba(245, 158, 11, 0.25)' },
+  cache_creation: { border: '#06b6d4', bg: 'rgba(6, 182, 212, 0.25)' },
   reasoning: { border: '#8b5cf6', bg: 'rgba(139, 92, 246, 0.25)' }
 };
 
-const CATEGORIES: TokenCategory[] = ['input', 'output', 'cached', 'reasoning'];
+const CATEGORIES: TokenCategory[] = [
+  'input',
+  'output',
+  'cache_read',
+  'cache_creation',
+  'reasoning',
+];
 
 export interface TokenBreakdownChartProps {
   usage: UsagePayload | null;
@@ -47,7 +54,8 @@ export function TokenBreakdownChart({
     const categoryLabels: Record<TokenCategory, string> = {
       input: t('usage_stats.input_tokens'),
       output: t('usage_stats.output_tokens'),
-      cached: t('usage_stats.cached_tokens'),
+      cache_read: t('usage_stats.cache_read_tokens'),
+      cache_creation: t('usage_stats.cache_creation_tokens'),
       reasoning: t('usage_stats.reasoning_tokens')
     };
 

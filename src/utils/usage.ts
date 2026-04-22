@@ -35,6 +35,8 @@ export interface KeyStats {
 }
 
 export interface TokenBreakdown {
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
   cachedTokens: number;
   reasoningTokens: number;
 }
@@ -50,7 +52,8 @@ export interface RateStats {
 export interface ModelPrice {
   prompt: number;
   completion: number;
-  cache: number;
+  cache_read: number;
+  cache_creation: number;
 }
 
 export interface UsageDetail {
@@ -62,6 +65,8 @@ export interface UsageDetail {
     input_tokens: number;
     output_tokens: number;
     reasoning_tokens: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
     cached_tokens: number;
     cache_tokens?: number;
     total_tokens: number;
@@ -123,6 +128,55 @@ const USAGE_TIME_RANGE_MS: Record<Exclude<UsageTimeRange, 'all'>, number> = {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const readNonNegativeNumber = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(value, 0);
+};
+
+type UsageTokens = Partial<UsageDetail['tokens']> | null | undefined;
+
+const hasNumberField = <T extends object>(value: T | null | undefined, key: keyof T): boolean =>
+  !!value && typeof value[key] === 'number' && Number.isFinite(value[key] as number);
+
+export function getLegacyCachedTokens(tokens: UsageTokens): number {
+  return Math.max(
+    readNonNegativeNumber(tokens?.cached_tokens),
+    readNonNegativeNumber(tokens?.cache_tokens)
+  );
+}
+
+export function getCacheReadTokens(tokens: UsageTokens): number {
+  if (
+    hasNumberField(tokens, 'cache_read_input_tokens') ||
+    hasNumberField(tokens, 'cache_creation_input_tokens')
+  ) {
+    return readNonNegativeNumber(tokens?.cache_read_input_tokens);
+  }
+  return getLegacyCachedTokens(tokens);
+}
+
+export function getCacheCreationTokens(tokens: UsageTokens): number {
+  if (
+    hasNumberField(tokens, 'cache_read_input_tokens') ||
+    hasNumberField(tokens, 'cache_creation_input_tokens')
+  ) {
+    return readNonNegativeNumber(tokens?.cache_creation_input_tokens);
+  }
+  return 0;
+}
+
+export function getCachedTokenTotal(tokens: UsageTokens): number {
+  if (
+    hasNumberField(tokens, 'cache_read_input_tokens') ||
+    hasNumberField(tokens, 'cache_creation_input_tokens')
+  ) {
+    return getCacheReadTokens(tokens) + getCacheCreationTokens(tokens);
+  }
+  return getLegacyCachedTokens(tokens);
+}
 
 const getApisRecord = (usageData: unknown): Record<string, unknown> | null => {
   const usageRecord = isRecord(usageData) ? usageData : null;
@@ -740,10 +794,7 @@ export function extractTotalTokens(detail: unknown): number {
   const inputTokens = typeof tokens.input_tokens === 'number' ? tokens.input_tokens : 0;
   const outputTokens = typeof tokens.output_tokens === 'number' ? tokens.output_tokens : 0;
   const reasoningTokens = typeof tokens.reasoning_tokens === 'number' ? tokens.reasoning_tokens : 0;
-  const cachedTokens = Math.max(
-    typeof tokens.cached_tokens === 'number' ? Math.max(tokens.cached_tokens, 0) : 0,
-    typeof tokens.cache_tokens === 'number' ? Math.max(tokens.cache_tokens, 0) : 0
-  );
+  const cachedTokens = getCachedTokenTotal(tokens);
 
   return inputTokens + outputTokens + reasoningTokens + cachedTokens;
 }
@@ -761,24 +812,25 @@ export function calculateLatencyStats(usageData: unknown): LatencyStats {
 export function calculateTokenBreakdown(usageData: unknown): TokenBreakdown {
   const details = collectUsageDetails(usageData);
   if (!details.length) {
-    return { cachedTokens: 0, reasoningTokens: 0 };
+    return { cacheReadTokens: 0, cacheCreationTokens: 0, cachedTokens: 0, reasoningTokens: 0 };
   }
 
+  let cacheReadTokens = 0;
+  let cacheCreationTokens = 0;
   let cachedTokens = 0;
   let reasoningTokens = 0;
 
   details.forEach((detail) => {
     const tokens = detail.tokens;
-    cachedTokens += Math.max(
-      typeof tokens.cached_tokens === 'number' ? Math.max(tokens.cached_tokens, 0) : 0,
-      typeof tokens.cache_tokens === 'number' ? Math.max(tokens.cache_tokens, 0) : 0
-    );
+    cacheReadTokens += getCacheReadTokens(tokens);
+    cacheCreationTokens += getCacheCreationTokens(tokens);
+    cachedTokens += getCachedTokenTotal(tokens);
     if (typeof tokens.reasoning_tokens === 'number') {
       reasoningTokens += tokens.reasoning_tokens;
     }
   });
 
-  return { cachedTokens, reasoningTokens };
+  return { cacheReadTokens, cacheCreationTokens, cachedTokens, reasoningTokens };
 }
 
 /**
@@ -858,24 +910,23 @@ export function calculateCost(
   const tokens = detail.tokens;
   const rawInputTokens = Number(tokens.input_tokens);
   const rawCompletionTokens = Number(tokens.output_tokens);
-  const rawCachedTokensPrimary = Number(tokens.cached_tokens);
-  const rawCachedTokensAlternate = Number(tokens.cache_tokens);
 
   const inputTokens = Number.isFinite(rawInputTokens) ? Math.max(rawInputTokens, 0) : 0;
   const completionTokens = Number.isFinite(rawCompletionTokens)
     ? Math.max(rawCompletionTokens, 0)
     : 0;
-  const cachedTokens = Math.max(
-    Number.isFinite(rawCachedTokensPrimary) ? Math.max(rawCachedTokensPrimary, 0) : 0,
-    Number.isFinite(rawCachedTokensAlternate) ? Math.max(rawCachedTokensAlternate, 0) : 0
-  );
-  const promptTokens = Math.max(inputTokens - cachedTokens, 0);
+  const cacheReadTokens = getCacheReadTokens(tokens);
+  const cacheCreationTokens = getCacheCreationTokens(tokens);
+  const promptTokens = Math.max(inputTokens - cacheReadTokens - cacheCreationTokens, 0);
 
   const promptCost = (promptTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.prompt) || 0);
-  const cachedCost = (cachedTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.cache) || 0);
+  const cacheReadCost =
+    (cacheReadTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.cache_read) || 0);
+  const cacheCreationCost =
+    (cacheCreationTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.cache_creation) || 0);
   const completionCost =
     (completionTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.completion) || 0);
-  const total = promptCost + cachedCost + completionCost;
+  const total = promptCost + cacheReadCost + cacheCreationCost + completionCost;
   return Number.isFinite(total) && total > 0 ? total : 0;
 }
 
@@ -915,11 +966,15 @@ export function loadModelPrices(): Record<string, ModelPrice> {
       const priceRecord = isRecord(price) ? price : null;
       const promptRaw = Number(priceRecord?.prompt);
       const completionRaw = Number(priceRecord?.completion);
+      const cacheReadRaw = Number(priceRecord?.cache_read);
+      const cacheCreationRaw = Number(priceRecord?.cache_creation);
       const cacheRaw = Number(priceRecord?.cache);
 
       if (
         !Number.isFinite(promptRaw) &&
         !Number.isFinite(completionRaw) &&
+        !Number.isFinite(cacheReadRaw) &&
+        !Number.isFinite(cacheCreationRaw) &&
         !Number.isFinite(cacheRaw)
       ) {
         return;
@@ -927,17 +982,24 @@ export function loadModelPrices(): Record<string, ModelPrice> {
 
       const prompt = Number.isFinite(promptRaw) && promptRaw >= 0 ? promptRaw : 0;
       const completion = Number.isFinite(completionRaw) && completionRaw >= 0 ? completionRaw : 0;
-      const cache =
+      const fallbackCache =
         Number.isFinite(cacheRaw) && cacheRaw >= 0
           ? cacheRaw
           : Number.isFinite(promptRaw) && promptRaw >= 0
             ? promptRaw
             : prompt;
+      const cacheRead =
+        Number.isFinite(cacheReadRaw) && cacheReadRaw >= 0 ? cacheReadRaw : fallbackCache;
+      const cacheCreation =
+        Number.isFinite(cacheCreationRaw) && cacheCreationRaw >= 0
+          ? cacheCreationRaw
+          : fallbackCache;
 
       normalized[model] = {
         prompt,
         completion,
-        cache,
+        cache_read: cacheRead,
+        cache_creation: cacheCreation,
       };
     });
     return normalized;
@@ -1770,7 +1832,7 @@ export function computeKeyStatsFromDetails(usageDetails: UsageDetail[]): KeyStat
   return { bySource, byAuthIndex };
 }
 
-export type TokenCategory = 'input' | 'output' | 'cached' | 'reasoning';
+export type TokenCategory = 'input' | 'output' | 'cache_read' | 'cache_creation' | 'reasoning';
 
 export interface TokenBreakdownSeries {
   labels: string[];
@@ -1806,7 +1868,8 @@ export function buildHourlyTokenBreakdown(
   const dataByCategory: Record<TokenCategory, number[]> = {
     input: new Array(labels.length).fill(0),
     output: new Array(labels.length).fill(0),
-    cached: new Array(labels.length).fill(0),
+    cache_read: new Array(labels.length).fill(0),
+    cache_creation: new Array(labels.length).fill(0),
     reasoning: new Array(labels.length).fill(0),
   };
 
@@ -1830,16 +1893,15 @@ export function buildHourlyTokenBreakdown(
     const tokens = detail.tokens;
     const input = typeof tokens.input_tokens === 'number' ? Math.max(tokens.input_tokens, 0) : 0;
     const output = typeof tokens.output_tokens === 'number' ? Math.max(tokens.output_tokens, 0) : 0;
-    const cached = Math.max(
-      typeof tokens.cached_tokens === 'number' ? Math.max(tokens.cached_tokens, 0) : 0,
-      typeof tokens.cache_tokens === 'number' ? Math.max(tokens.cache_tokens, 0) : 0
-    );
+    const cacheRead = getCacheReadTokens(tokens);
+    const cacheCreation = getCacheCreationTokens(tokens);
     const reasoning =
       typeof tokens.reasoning_tokens === 'number' ? Math.max(tokens.reasoning_tokens, 0) : 0;
 
     dataByCategory.input[bucketIndex] += input;
     dataByCategory.output[bucketIndex] += output;
-    dataByCategory.cached[bucketIndex] += cached;
+    dataByCategory.cache_read[bucketIndex] += cacheRead;
+    dataByCategory.cache_creation[bucketIndex] += cacheCreation;
     dataByCategory.reasoning[bucketIndex] += reasoning;
     hasData = true;
   });
@@ -1865,22 +1927,21 @@ export function buildDailyTokenBreakdown(usageData: unknown): TokenBreakdownSeri
     if (!dayLabel) return;
 
     if (!dayMap[dayLabel]) {
-      dayMap[dayLabel] = { input: 0, output: 0, cached: 0, reasoning: 0 };
+      dayMap[dayLabel] = { input: 0, output: 0, cache_read: 0, cache_creation: 0, reasoning: 0 };
     }
 
     const tokens = detail.tokens;
     const input = typeof tokens.input_tokens === 'number' ? Math.max(tokens.input_tokens, 0) : 0;
     const output = typeof tokens.output_tokens === 'number' ? Math.max(tokens.output_tokens, 0) : 0;
-    const cached = Math.max(
-      typeof tokens.cached_tokens === 'number' ? Math.max(tokens.cached_tokens, 0) : 0,
-      typeof tokens.cache_tokens === 'number' ? Math.max(tokens.cache_tokens, 0) : 0
-    );
+    const cacheRead = getCacheReadTokens(tokens);
+    const cacheCreation = getCacheCreationTokens(tokens);
     const reasoning =
       typeof tokens.reasoning_tokens === 'number' ? Math.max(tokens.reasoning_tokens, 0) : 0;
 
     dayMap[dayLabel].input += input;
     dayMap[dayLabel].output += output;
-    dayMap[dayLabel].cached += cached;
+    dayMap[dayLabel].cache_read += cacheRead;
+    dayMap[dayLabel].cache_creation += cacheCreation;
     dayMap[dayLabel].reasoning += reasoning;
     hasData = true;
   });
@@ -1889,7 +1950,8 @@ export function buildDailyTokenBreakdown(usageData: unknown): TokenBreakdownSeri
   const dataByCategory: Record<TokenCategory, number[]> = {
     input: labels.map((l) => dayMap[l].input),
     output: labels.map((l) => dayMap[l].output),
-    cached: labels.map((l) => dayMap[l].cached),
+    cache_read: labels.map((l) => dayMap[l].cache_read),
+    cache_creation: labels.map((l) => dayMap[l].cache_creation),
     reasoning: labels.map((l) => dayMap[l].reasoning),
   };
 

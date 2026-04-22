@@ -49,4 +49,6 @@ export interface ModelPrice {
   modelName: string;
   inputPricePer1M: number;
   outputPricePer1M: number;
+  cacheReadPricePer1M?: number;
+  cacheCreationPricePer1M?: number;
 }
