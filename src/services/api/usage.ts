@@ -22,16 +22,47 @@ export interface UsageImportResponse {
   [key: string]: unknown;
 }
 
+export interface UsageQueryParams {
+  from?: string;
+  to?: string;
+  api?: string;
+  model?: string;
+}
+
+export interface UsageDetailsQueryParams extends UsageQueryParams {
+  source?: string;
+  auth_index?: string;
+  failed?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export interface UsageDetailsResponse {
+  details?: unknown[];
+  next_cursor?: string;
+  has_more?: boolean;
+  limit?: number;
+  [key: string]: unknown;
+}
+
 export const usageApi = {
   /**
-   * 获取使用统计原始数据
+   * 获取使用统计摘要。后端不会在此接口返回完整请求明细。
    */
-  getUsage: () => apiClient.get<Record<string, unknown>>('/usage', { timeout: USAGE_TIMEOUT_MS }),
+  getUsage: (params: UsageQueryParams = {}) =>
+    apiClient.get<Record<string, unknown>>('/usage', { params, timeout: USAGE_TIMEOUT_MS }),
+
+  /**
+   * 分页获取请求明细。
+   */
+  getUsageDetails: (params: UsageDetailsQueryParams = {}) =>
+    apiClient.get<UsageDetailsResponse>('/usage/details', { params, timeout: USAGE_TIMEOUT_MS }),
 
   /**
    * 导出使用统计快照
    */
-  exportUsage: () => apiClient.get<UsageExportPayload>('/usage/export', { timeout: USAGE_TIMEOUT_MS }),
+  exportUsage: (params: UsageQueryParams = {}) =>
+    apiClient.get<UsageExportPayload>('/usage/export', { params, timeout: USAGE_TIMEOUT_MS }),
 
   /**
    * 导入使用统计快照
@@ -45,9 +76,11 @@ export const usageApi = {
   async getKeyStats(usageData?: unknown): Promise<KeyStats> {
     let payload = usageData;
     if (!payload) {
-      const response = await apiClient.get<Record<string, unknown>>('/usage', { timeout: USAGE_TIMEOUT_MS });
+      const response = await apiClient.get<Record<string, unknown>>('/usage', {
+        timeout: USAGE_TIMEOUT_MS,
+      });
       payload = response?.usage ?? response;
     }
     return computeKeyStats(payload);
-  }
+  },
 };

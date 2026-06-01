@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { USAGE_STATS_STALE_TIME_MS, useNotificationStore, useUsageStatsStore } from '@/stores';
-import { usageApi } from '@/services/api/usage';
+import { usageApi, type UsageQueryParams } from '@/services/api/usage';
 import { downloadBlob } from '@/utils/download';
 import { loadModelPrices, saveModelPrices, type ModelPrice } from '@/utils/usage';
 
@@ -16,12 +16,17 @@ export interface UsagePayload {
 
 export interface UseUsageDataReturn {
   usage: UsagePayload | null;
+  usageDetails: ReturnType<typeof useUsageStatsStore.getState>['usageDetails'];
+  usageDetailsLoading: boolean;
+  usageDetailsError: string;
+  usageDetailsHasMore: boolean;
   loading: boolean;
   error: string;
   lastRefreshedAt: Date | null;
   modelPrices: Record<string, ModelPrice>;
   setModelPrices: (prices: Record<string, ModelPrice>) => void;
   loadUsage: () => Promise<void>;
+  loadMoreUsageDetails: () => Promise<void>;
   handleExport: () => Promise<void>;
   handleImport: () => void;
   handleImportChange: (event: React.ChangeEvent<HTMLInputElement>) => Promise<void>;
@@ -30,33 +35,55 @@ export interface UseUsageDataReturn {
   importing: boolean;
 }
 
-export function useUsageData(): UseUsageDataReturn {
+export function useUsageData(query: UsageQueryParams = {}): UseUsageDataReturn {
   const { t } = useTranslation();
   const { showNotification } = useNotificationStore();
   const usageSnapshot = useUsageStatsStore((state) => state.usage);
+  const usageDetails = useUsageStatsStore((state) => state.usageDetails);
+  const usageDetailsLoading = useUsageStatsStore((state) => state.usageDetailsLoading);
+  const usageDetailsError = useUsageStatsStore((state) => state.usageDetailsError);
+  const usageDetailsHasMore = useUsageStatsStore((state) => state.usageDetailsHasMore);
+  const usageDetailsNextCursor = useUsageStatsStore((state) => state.usageDetailsNextCursor);
   const loading = useUsageStatsStore((state) => state.loading);
   const storeError = useUsageStatsStore((state) => state.error);
   const lastRefreshedAtTs = useUsageStatsStore((state) => state.lastRefreshedAt);
   const loadUsageStats = useUsageStatsStore((state) => state.loadUsageStats);
+  const loadUsageDetails = useUsageStatsStore((state) => state.loadUsageDetails);
 
   const [modelPrices, setModelPrices] = useState<Record<string, ModelPrice>>({});
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const queryKey = JSON.stringify(query);
 
   const loadUsage = useCallback(async () => {
-    await loadUsageStats({ force: true, staleTimeMs: USAGE_STATS_STALE_TIME_MS });
-  }, [loadUsageStats]);
+    const params = JSON.parse(queryKey) as UsageQueryParams;
+    await loadUsageStats({ ...params, force: true, staleTimeMs: USAGE_STATS_STALE_TIME_MS });
+    await loadUsageDetails({ ...params, limit: 500 });
+  }, [loadUsageDetails, loadUsageStats, queryKey]);
+
+  const loadMoreUsageDetails = useCallback(async () => {
+    if (!usageDetailsNextCursor || usageDetailsLoading) return;
+    const params = JSON.parse(queryKey) as UsageQueryParams;
+    await loadUsageDetails({
+      ...params,
+      limit: 500,
+      cursor: usageDetailsNextCursor,
+      append: true,
+    });
+  }, [loadUsageDetails, queryKey, usageDetailsLoading, usageDetailsNextCursor]);
 
   useEffect(() => {
-    void loadUsageStats({ staleTimeMs: USAGE_STATS_STALE_TIME_MS }).catch(() => {});
+    const params = JSON.parse(queryKey) as UsageQueryParams;
+    void loadUsageStats({ ...params, staleTimeMs: USAGE_STATS_STALE_TIME_MS }).catch(() => {});
+    void loadUsageDetails({ ...params, limit: 500 }).catch(() => {});
     setModelPrices(loadModelPrices());
-  }, [loadUsageStats]);
+  }, [loadUsageDetails, loadUsageStats, queryKey]);
 
   const handleExport = async () => {
     setExporting(true);
     try {
-      const data = await usageApi.exportUsage();
+      const data = await usageApi.exportUsage(JSON.parse(queryKey) as UsageQueryParams);
       const exportedAt =
         typeof data?.exported_at === 'string' ? new Date(data.exported_at) : new Date();
       const safeTimestamp = Number.isNaN(exportedAt.getTime())
@@ -65,7 +92,7 @@ export function useUsageData(): UseUsageDataReturn {
       const filename = `usage-export-${safeTimestamp.replace(/[:.]/g, '-')}.json`;
       downloadBlob({
         filename,
-        blob: new Blob([JSON.stringify(data ?? {}, null, 2)], { type: 'application/json' })
+        blob: new Blob([JSON.stringify(data ?? {}, null, 2)], { type: 'application/json' }),
       });
       showNotification(t('usage_stats.export_success'), 'success');
     } catch (err: unknown) {
@@ -105,12 +132,14 @@ export function useUsageData(): UseUsageDataReturn {
           added: result?.added ?? 0,
           skipped: result?.skipped ?? 0,
           total: result?.total_requests ?? 0,
-          failed: result?.failed_requests ?? 0
+          failed: result?.failed_requests ?? 0,
         }),
         'success'
       );
       try {
-        await loadUsageStats({ force: true, staleTimeMs: USAGE_STATS_STALE_TIME_MS });
+        const params = JSON.parse(queryKey) as UsageQueryParams;
+        await loadUsageStats({ ...params, force: true, staleTimeMs: USAGE_STATS_STALE_TIME_MS });
+        await loadUsageDetails({ ...params, limit: 500 });
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : '';
         showNotification(
@@ -140,17 +169,22 @@ export function useUsageData(): UseUsageDataReturn {
 
   return {
     usage,
+    usageDetails,
+    usageDetailsLoading,
+    usageDetailsError: usageDetailsError || '',
+    usageDetailsHasMore,
     loading,
     error,
     lastRefreshedAt,
     modelPrices,
     setModelPrices: handleSetModelPrices,
     loadUsage,
+    loadMoreUsageDetails,
     handleExport,
     handleImport,
     handleImportChange,
     importInputRef,
     exporting,
-    importing
+    importing,
   };
 }

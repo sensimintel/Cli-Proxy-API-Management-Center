@@ -209,6 +209,18 @@ export function VisualConfigEditor({
 
   const portError = getValidationMessage(t, validationErrors?.port);
   const logsMaxSizeError = getValidationMessage(t, validationErrors?.logsMaxTotalSizeMb);
+  const usageSummaryRetentionError = getValidationMessage(
+    t,
+    validationErrors?.usageSummaryRetentionDays
+  );
+  const usageDetailRetentionError = getValidationMessage(
+    t,
+    validationErrors?.usageDetailRetentionDays
+  );
+  const requestLogRetentionError = getValidationMessage(
+    t,
+    validationErrors?.requestLogRetentionDays
+  );
   const requestRetryError = getValidationMessage(t, validationErrors?.requestRetry);
   const maxRetryCredentialsError = getValidationMessage(t, validationErrors?.maxRetryCredentials);
   const maxRetryIntervalError = getValidationMessage(t, validationErrors?.maxRetryInterval);
@@ -440,7 +452,8 @@ export function VisualConfigEditor({
         220
       );
       const maxHeight = Math.max(window.innerHeight - top - viewportPadding, 160);
-      const isVisible = workspaceRect.bottom > stickyTop + 24 && anchorRect.top < window.innerHeight;
+      const isVisible =
+        workspaceRect.bottom > stickyTop + 24 && anchorRect.top < window.innerHeight;
 
       floatingElement.style.transform = `translate3d(${left}px, ${top}px, 0)`;
       floatingElement.style.width = `${width}px`;
@@ -808,6 +821,33 @@ export function VisualConfigEditor({
                   disabled={disabled}
                   error={logsMaxSizeError}
                 />
+                <Input
+                  label={t('config_management.visual.sections.system.usage_summary_retention')}
+                  type="number"
+                  placeholder="365"
+                  value={values.usageSummaryRetentionDays}
+                  onChange={(e) => onChange({ usageSummaryRetentionDays: e.target.value })}
+                  disabled={disabled}
+                  error={usageSummaryRetentionError}
+                />
+                <Input
+                  label={t('config_management.visual.sections.system.usage_detail_retention')}
+                  type="number"
+                  placeholder="90"
+                  value={values.usageDetailRetentionDays}
+                  onChange={(e) => onChange({ usageDetailRetentionDays: e.target.value })}
+                  disabled={disabled}
+                  error={usageDetailRetentionError}
+                />
+                <Input
+                  label={t('config_management.visual.sections.system.request_log_retention')}
+                  type="number"
+                  placeholder="14"
+                  value={values.requestLogRetentionDays}
+                  onChange={(e) => onChange({ requestLogRetentionDays: e.target.value })}
+                  disabled={disabled}
+                  error={requestLogRetentionError}
+                />
               </SectionGrid>
             </SectionStack>
           </ConfigSection>
@@ -951,9 +991,7 @@ export function VisualConfigEditor({
               />
               <ToggleRow
                 title={t('config_management.visual.sections.quota.antigravity_credits')}
-                description={t(
-                  'config_management.visual.sections.quota.antigravity_credits_desc'
-                )}
+                description={t('config_management.visual.sections.quota.antigravity_credits_desc')}
                 checked={values.quotaAntigravityCredits}
                 disabled={disabled}
                 onChange={(quotaAntigravityCredits) => onChange({ quotaAntigravityCredits })}

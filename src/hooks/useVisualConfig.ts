@@ -151,6 +151,9 @@ export function getVisualConfigValidationErrors(
   return {
     port: getPortError(values.port),
     logsMaxTotalSizeMb: getNonNegativeIntegerError(values.logsMaxTotalSizeMb),
+    usageSummaryRetentionDays: getNonNegativeIntegerError(values.usageSummaryRetentionDays),
+    usageDetailRetentionDays: getNonNegativeIntegerError(values.usageDetailRetentionDays),
+    requestLogRetentionDays: getNonNegativeIntegerError(values.requestLogRetentionDays),
     requestRetry: getNonNegativeIntegerError(values.requestRetry),
     maxRetryCredentials: getNonNegativeIntegerError(values.maxRetryCredentials),
     maxRetryInterval: getNonNegativeIntegerError(values.maxRetryInterval),
@@ -625,6 +628,24 @@ function getNextDirtyFields(
       nextValues.usageStatisticsEnabled === baselineValues.usageStatisticsEnabled
     );
   }
+  if (Object.prototype.hasOwnProperty.call(patch, 'usageSummaryRetentionDays')) {
+    updateDirty(
+      'usageSummaryRetentionDays',
+      nextValues.usageSummaryRetentionDays === baselineValues.usageSummaryRetentionDays
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'usageDetailRetentionDays')) {
+    updateDirty(
+      'usageDetailRetentionDays',
+      nextValues.usageDetailRetentionDays === baselineValues.usageDetailRetentionDays
+    );
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'requestLogRetentionDays')) {
+    updateDirty(
+      'requestLogRetentionDays',
+      nextValues.requestLogRetentionDays === baselineValues.requestLogRetentionDays
+    );
+  }
   if (Object.prototype.hasOwnProperty.call(patch, 'proxyUrl')) {
     updateDirty('proxyUrl', nextValues.proxyUrl === baselineValues.proxyUrl);
   }
@@ -852,6 +873,9 @@ export function useVisualConfig() {
         loggingToFile: Boolean(parsed['logging-to-file']),
         logsMaxTotalSizeMb: String(parsed['logs-max-total-size-mb'] ?? ''),
         usageStatisticsEnabled: Boolean(parsed['usage-statistics-enabled']),
+        usageSummaryRetentionDays: String(parsed['usage-summary-retention-days'] ?? ''),
+        usageDetailRetentionDays: String(parsed['usage-detail-retention-days'] ?? ''),
+        requestLogRetentionDays: String(parsed['request-log-retention-days'] ?? ''),
 
         proxyUrl: typeof parsed['proxy-url'] === 'string' ? parsed['proxy-url'] : '',
         forceModelPrefix: Boolean(parsed['force-model-prefix']),
@@ -866,9 +890,7 @@ export function useVisualConfig() {
 
         routingStrategy: routing?.strategy === 'fill-first' ? 'fill-first' : 'round-robin',
         routingSessionAffinity: Boolean(
-          routing?.['session-affinity'] ??
-            routing?.sessionAffinity ??
-            routing?.['sessionAffinity']
+          routing?.['session-affinity'] ?? routing?.sessionAffinity ?? routing?.['sessionAffinity']
         ),
         routingSessionAffinityTTL:
           typeof routing?.['session-affinity-ttl'] === 'string'
@@ -966,6 +988,17 @@ export function useVisualConfig() {
         setBooleanInDoc(doc, ['logging-to-file'], values.loggingToFile);
         setIntFromStringInDoc(doc, ['logs-max-total-size-mb'], values.logsMaxTotalSizeMb);
         setBooleanInDoc(doc, ['usage-statistics-enabled'], values.usageStatisticsEnabled);
+        setIntFromStringInDoc(
+          doc,
+          ['usage-summary-retention-days'],
+          values.usageSummaryRetentionDays
+        );
+        setIntFromStringInDoc(
+          doc,
+          ['usage-detail-retention-days'],
+          values.usageDetailRetentionDays
+        );
+        setIntFromStringInDoc(doc, ['request-log-retention-days'], values.requestLogRetentionDays);
 
         setStringInDoc(doc, ['proxy-url'], values.proxyUrl);
         setBooleanInDoc(doc, ['force-model-prefix'], values.forceModelPrefix);
@@ -983,10 +1016,7 @@ export function useVisualConfig() {
           ensureMapInDoc(doc, ['quota-exceeded']);
           doc.setIn(['quota-exceeded', 'switch-project'], values.quotaSwitchProject);
           doc.setIn(['quota-exceeded', 'switch-preview-model'], values.quotaSwitchPreviewModel);
-          doc.setIn(
-            ['quota-exceeded', 'antigravity-credits'],
-            values.quotaAntigravityCredits
-          );
+          doc.setIn(['quota-exceeded', 'antigravity-credits'], values.quotaAntigravityCredits);
           deleteIfMapEmpty(doc, ['quota-exceeded']);
         }
 

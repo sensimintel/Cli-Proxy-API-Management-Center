@@ -39,6 +39,9 @@ const SECTION_KEYS: RawConfigSection[] = [
   'request-retry',
   'quota-exceeded',
   'usage-statistics-enabled',
+  'usage-summary-retention-days',
+  'usage-detail-retention-days',
+  'request-log-retention-days',
   'request-log',
   'logging-to-file',
   'logs-max-total-size-mb',
@@ -68,6 +71,12 @@ const extractSectionValue = (config: Config | null, section?: RawConfigSection) 
       return config.quotaExceeded;
     case 'usage-statistics-enabled':
       return config.usageStatisticsEnabled;
+    case 'usage-summary-retention-days':
+      return config.usageSummaryRetentionDays;
+    case 'usage-detail-retention-days':
+      return config.usageDetailRetentionDays;
+    case 'request-log-retention-days':
+      return config.requestLogRetentionDays;
     case 'request-log':
       return config.requestLog;
     case 'logging-to-file':
@@ -204,6 +213,15 @@ export const useConfigStore = create<ConfigState>((set, get) => ({
           break;
         case 'usage-statistics-enabled':
           nextConfig.usageStatisticsEnabled = value as Config['usageStatisticsEnabled'];
+          break;
+        case 'usage-summary-retention-days':
+          nextConfig.usageSummaryRetentionDays = value as Config['usageSummaryRetentionDays'];
+          break;
+        case 'usage-detail-retention-days':
+          nextConfig.usageDetailRetentionDays = value as Config['usageDetailRetentionDays'];
+          break;
+        case 'request-log-retention-days':
+          nextConfig.requestLogRetentionDays = value as Config['requestLogRetentionDays'];
           break;
         case 'request-log':
           nextConfig.requestLog = value as Config['requestLog'];

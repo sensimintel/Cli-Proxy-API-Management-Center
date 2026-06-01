@@ -81,7 +81,27 @@ export function StatCards({ usage, loading, modelPrices, nowMs, sparklines }: St
 
     if (!usage) return empty;
     const details = collectUsageDetails(usage);
-    if (!details.length) return empty;
+    if (!details.length) {
+      const readNumber = (value: unknown): number => {
+        const parsed = Number(value);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+      };
+      const cacheReadTokens = readNumber(usage.cache_read_input_tokens);
+      const cacheCreationTokens = readNumber(usage.cache_creation_input_tokens);
+      const cachedTokens = Math.max(
+        readNumber(usage.cached_tokens),
+        cacheReadTokens + cacheCreationTokens
+      );
+      return {
+        ...empty,
+        tokenBreakdown: {
+          cacheReadTokens,
+          cacheCreationTokens,
+          cachedTokens,
+          reasoningTokens: readNumber(usage.reasoning_tokens),
+        },
+      };
+    }
 
     const latencyStats = calculateLatencyStatsFromDetails(details);
 

@@ -1020,6 +1020,7 @@
     "request_events_no_result_title": "Совпадений не найдено",
     "request_events_no_result_desc": "Попробуйте другие фильтры или очистите текущие.",
     "request_events_count": "{{count}} событий",
+    "request_events_load_more": "Загрузить ещё",
     "request_events_limit_hint": "Показано {{shown}} из {{total}} событий для стабильной производительности.",
     "input_tokens": "Входные токены",
     "output_tokens": "Выходные токены",
@@ -1222,8 +1223,9 @@
           "usage_statistics": "Статистика использования",
           "usage_statistics_desc": "Собирать статистику использования",
           "logs_max_size": "Максимальный размер файла журнала (МБ)",
-          "usage_retention_days": "Хранить статистику (дней)",
-          "usage_retention_hint": "0 означает без ограничений (без очистки)"
+          "usage_summary_retention": "Хранение сводки usage (дней)",
+          "usage_detail_retention": "Хранение деталей usage (дней)",
+          "request_log_retention": "Хранение журналов запросов (дней)"
         },
         "network": {
           "title": "Сетевые настройки",
