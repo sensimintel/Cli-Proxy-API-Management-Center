@@ -5,13 +5,14 @@ import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Select } from '@/components/ui/Select';
 import { authFilesApi } from '@/services/api/authFiles';
+import { logsApi } from '@/services/api/logs';
+import { useNotificationStore } from '@/stores';
 import type { GeminiKeyConfig, ProviderKeyConfig, OpenAIProviderConfig } from '@/types';
 import type { AuthFileItem } from '@/types/authFile';
 import type { CredentialInfo } from '@/types/sourceInfo';
 import { buildSourceInfoMap, resolveSourceDisplay } from '@/utils/sourceResolver';
 import { parseTimestampMs } from '@/utils/timestamp';
 import {
-  collectUsageDetails,
   extractLatencyMs,
   extractTotalTokens,
   formatDurationMs,
@@ -19,6 +20,7 @@ import {
   getCacheReadTokens,
   LATENCY_SOURCE_FIELD,
   normalizeAuthIndex,
+  type UsageDetail,
 } from '@/utils/usage';
 import { downloadBlob } from '@/utils/download';
 import styles from '@/pages/UsagePage.module.scss';
@@ -28,6 +30,7 @@ const MAX_RENDERED_EVENTS = 500;
 
 type RequestEventRow = {
   id: string;
+  requestId: string;
   timestamp: string;
   timestampMs: number;
   timestampLabel: string;
@@ -49,8 +52,12 @@ type RequestEventRow = {
 };
 
 export interface RequestEventsDetailsCardProps {
-  usage: unknown;
+  details: UsageDetail[];
   loading: boolean;
+  detailsLoading: boolean;
+  detailsError: string;
+  hasMore: boolean;
+  onLoadMore: () => Promise<void>;
   geminiKeys: GeminiKeyConfig[];
   claudeConfigs: ProviderKeyConfig[];
   codexConfigs: ProviderKeyConfig[];
@@ -72,8 +79,12 @@ const encodeCsv = (value: string | number): string => {
 };
 
 export function RequestEventsDetailsCard({
-  usage,
+  details,
   loading,
+  detailsLoading,
+  detailsError,
+  hasMore,
+  onLoadMore,
   geminiKeys,
   claudeConfigs,
   codexConfigs,
@@ -81,6 +92,7 @@ export function RequestEventsDetailsCard({
   openaiProviders,
 }: RequestEventsDetailsCardProps) {
   const { t, i18n } = useTranslation();
+  const { showNotification } = useNotificationStore();
   const latencyHint = t('usage_stats.latency_unit_hint', {
     field: LATENCY_SOURCE_FIELD,
     unit: t('usage_stats.duration_unit_ms'),
@@ -90,6 +102,7 @@ export function RequestEventsDetailsCard({
   const [sourceFilter, setSourceFilter] = useState(ALL_FILTER);
   const [authIndexFilter, setAuthIndexFilter] = useState(ALL_FILTER);
   const [authFileMap, setAuthFileMap] = useState<Map<string, CredentialInfo>>(new Map());
+  const [downloadingRequestId, setDownloadingRequestId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,66 +142,60 @@ export function RequestEventsDetailsCard({
   );
 
   const rows = useMemo<RequestEventRow[]>(() => {
-    const details = collectUsageDetails(usage);
+    const baseRows = details.map((detail, index) => {
+      const timestamp = detail.timestamp;
+      const timestampMs =
+        typeof detail.__timestampMs === 'number' && detail.__timestampMs > 0
+          ? detail.__timestampMs
+          : parseTimestampMs(timestamp);
+      const date = Number.isNaN(timestampMs) ? null : new Date(timestampMs);
+      const sourceRaw = String(detail.source ?? '').trim();
+      const authIndexRaw = detail.auth_index as unknown;
+      const authIndex =
+        authIndexRaw === null || authIndexRaw === undefined || authIndexRaw === ''
+          ? '-'
+          : String(authIndexRaw);
+      const sourceInfo = resolveSourceDisplay(sourceRaw, authIndexRaw, sourceInfoMap, authFileMap);
+      const source = sourceInfo.displayName;
+      const sourceKey = sourceInfo.identityKey ?? `source:${sourceRaw || source}`;
+      const sourceType = sourceInfo.type;
+      const model = String(detail.__modelName ?? '').trim() || '-';
+      const inputTokens = Math.max(toNumber(detail.tokens?.input_tokens), 0);
+      const outputTokens = Math.max(toNumber(detail.tokens?.output_tokens), 0);
+      const reasoningTokens = Math.max(toNumber(detail.tokens?.reasoning_tokens), 0);
+      const cacheReadTokens = getCacheReadTokens(detail.tokens);
+      const cacheCreationTokens = getCacheCreationTokens(detail.tokens);
+      const cachedTokens = cacheReadTokens + cacheCreationTokens;
+      const totalTokens = Math.max(
+        toNumber(detail.tokens?.total_tokens),
+        extractTotalTokens(detail)
+      );
+      const latencyMs = extractLatencyMs(detail);
+      const requestId = String(detail.request_id ?? '').trim();
 
-    const baseRows = details
-      .map((detail, index) => {
-        const timestamp = detail.timestamp;
-        const timestampMs =
-          typeof detail.__timestampMs === 'number' && detail.__timestampMs > 0
-            ? detail.__timestampMs
-            : parseTimestampMs(timestamp);
-        const date = Number.isNaN(timestampMs) ? null : new Date(timestampMs);
-        const sourceRaw = String(detail.source ?? '').trim();
-        const authIndexRaw = detail.auth_index as unknown;
-        const authIndex =
-          authIndexRaw === null || authIndexRaw === undefined || authIndexRaw === ''
-            ? '-'
-            : String(authIndexRaw);
-        const sourceInfo = resolveSourceDisplay(
-          sourceRaw,
-          authIndexRaw,
-          sourceInfoMap,
-          authFileMap
-        );
-        const source = sourceInfo.displayName;
-        const sourceKey = sourceInfo.identityKey ?? `source:${sourceRaw || source}`;
-        const sourceType = sourceInfo.type;
-        const model = String(detail.__modelName ?? '').trim() || '-';
-        const inputTokens = Math.max(toNumber(detail.tokens?.input_tokens), 0);
-        const outputTokens = Math.max(toNumber(detail.tokens?.output_tokens), 0);
-        const reasoningTokens = Math.max(toNumber(detail.tokens?.reasoning_tokens), 0);
-        const cacheReadTokens = getCacheReadTokens(detail.tokens);
-        const cacheCreationTokens = getCacheCreationTokens(detail.tokens);
-        const cachedTokens = cacheReadTokens + cacheCreationTokens;
-        const totalTokens = Math.max(
-          toNumber(detail.tokens?.total_tokens),
-          extractTotalTokens(detail)
-        );
-        const latencyMs = extractLatencyMs(detail);
-
-        return {
-          id: `${timestamp}-${model}-${sourceKey}-${authIndex}-${index}`,
-          timestamp,
-          timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
-          timestampLabel: date ? date.toLocaleString(i18n.language) : timestamp || '-',
-          model,
-          sourceKey,
-          sourceRaw: sourceRaw || '-',
-          source,
-          sourceType,
-          authIndex,
-          failed: detail.failed === true,
-          latencyMs,
-          inputTokens,
-          outputTokens,
-          reasoningTokens,
-          cacheReadTokens,
-          cacheCreationTokens,
-          cachedTokens,
-          totalTokens,
-        };
-      });
+      return {
+        id: requestId || `${timestamp}-${model}-${sourceKey}-${authIndex}-${index}`,
+        requestId,
+        timestamp,
+        timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
+        timestampLabel: date ? date.toLocaleString(i18n.language) : timestamp || '-',
+        model,
+        sourceKey,
+        sourceRaw: sourceRaw || '-',
+        source,
+        sourceType,
+        authIndex,
+        failed: detail.failed === true,
+        latencyMs,
+        inputTokens,
+        outputTokens,
+        reasoningTokens,
+        cacheReadTokens,
+        cacheCreationTokens,
+        cachedTokens,
+        totalTokens,
+      };
+    });
 
     const sourceLabelKeyMap = new Map<string, Set<string>>();
     baseRows.forEach((row) => {
@@ -224,7 +231,7 @@ export function RequestEventsDetailsCard({
         source: buildDisambiguatedSourceLabel(row),
       }))
       .sort((a, b) => b.timestampMs - a.timestampMs);
-  }, [authFileMap, i18n.language, sourceInfoMap, usage]);
+  }, [authFileMap, details, i18n.language, sourceInfoMap]);
 
   const hasLatencyData = useMemo(() => rows.some((row) => row.latencyMs !== null), [rows]);
 
@@ -317,6 +324,7 @@ export function RequestEventsDetailsCard({
     if (!filteredRows.length) return;
 
     const csvHeader = [
+      'request_id',
       'timestamp',
       'model',
       'source',
@@ -334,6 +342,7 @@ export function RequestEventsDetailsCard({
 
     const csvRows = filteredRows.map((row) =>
       [
+        row.requestId,
         row.timestamp,
         row.model,
         row.source,
@@ -364,6 +373,7 @@ export function RequestEventsDetailsCard({
     if (!filteredRows.length) return;
 
     const payload = filteredRows.map((row) => ({
+      request_id: row.requestId || undefined,
       timestamp: row.timestamp,
       model: row.model,
       source: row.source,
@@ -388,6 +398,27 @@ export function RequestEventsDetailsCard({
       filename: `usage-events-${fileTime}.json`,
       blob: new Blob([content], { type: 'application/json;charset=utf-8' }),
     });
+  };
+
+  const handleDownloadRequestLog = async (requestId: string) => {
+    if (!requestId) return;
+    setDownloadingRequestId(requestId);
+    try {
+      const response = await logsApi.downloadRequestLogById(requestId);
+      downloadBlob({
+        filename: `request-${requestId}.log`,
+        blob: new Blob([response.data], { type: 'text/plain;charset=utf-8' }),
+      });
+      showNotification(t('logs.request_log_download_success'), 'success');
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+      showNotification(
+        `${t('notification.download_failed')}${message ? `: ${message}` : ''}`,
+        'error'
+      );
+    } finally {
+      setDownloadingRequestId(null);
+    }
   };
 
   return (
@@ -464,7 +495,9 @@ export function RequestEventsDetailsCard({
         </div>
       </div>
 
-      {loading && rows.length === 0 ? (
+      {detailsError && <div className={styles.errorBox}>{detailsError}</div>}
+
+      {(loading || detailsLoading) && rows.length === 0 ? (
         <div className={styles.hint}>{t('common.loading')}</div>
       ) : rows.length === 0 ? (
         <EmptyState
@@ -481,6 +514,16 @@ export function RequestEventsDetailsCard({
           <div className={styles.requestEventsMeta}>
             <span>{t('usage_stats.request_events_count', { count: filteredRows.length })}</span>
             {hasLatencyData && <span className={styles.requestEventsLimitHint}>{latencyHint}</span>}
+            {hasMore && (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={detailsLoading}
+                onClick={() => void onLoadMore().catch(() => {})}
+              >
+                {t('usage_stats.request_events_load_more')}
+              </Button>
+            )}
             {filteredRows.length > MAX_RENDERED_EVENTS && (
               <span className={styles.requestEventsLimitHint}>
                 {t('usage_stats.request_events_limit_hint', {
@@ -495,6 +538,7 @@ export function RequestEventsDetailsCard({
             <table className={styles.table}>
               <thead>
                 <tr>
+                  <th>{t('logs.trace_request_id')}</th>
                   <th>{t('usage_stats.request_events_timestamp')}</th>
                   <th>{t('usage_stats.model_name')}</th>
                   <th>{t('usage_stats.request_events_source')}</th>
@@ -507,11 +551,15 @@ export function RequestEventsDetailsCard({
                   <th>{t('usage_stats.cache_read_tokens')}</th>
                   <th>{t('usage_stats.cache_creation_tokens')}</th>
                   <th>{t('usage_stats.total_tokens')}</th>
+                  <th>{t('common.action')}</th>
                 </tr>
               </thead>
               <tbody>
                 {renderedRows.map((row) => (
                   <tr key={row.id}>
+                    <td className={styles.requestEventsRequestId} title={row.requestId || '-'}>
+                      {row.requestId || '-'}
+                    </td>
                     <td title={row.timestamp} className={styles.requestEventsTimestamp}>
                       {row.timestampLabel}
                     </td>
@@ -545,6 +593,17 @@ export function RequestEventsDetailsCard({
                     <td>{row.cacheReadTokens.toLocaleString()}</td>
                     <td>{row.cacheCreationTokens.toLocaleString()}</td>
                     <td>{row.totalTokens.toLocaleString()}</td>
+                    <td>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!row.requestId || downloadingRequestId !== null}
+                        loading={downloadingRequestId === row.requestId}
+                        onClick={() => void handleDownloadRequestLog(row.requestId)}
+                      >
+                        {t('logs.trace_download_request_log')}
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

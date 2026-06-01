@@ -7,6 +7,9 @@ export type PayloadParamValidationErrorCode =
 export type VisualConfigFieldPath =
   | 'port'
   | 'logsMaxTotalSizeMb'
+  | 'usageSummaryRetentionDays'
+  | 'usageDetailRetentionDays'
+  | 'requestLogRetentionDays'
   | 'requestRetry'
   | 'maxRetryCredentials'
   | 'maxRetryInterval'
@@ -73,6 +76,9 @@ export type VisualConfigValues = {
   loggingToFile: boolean;
   logsMaxTotalSizeMb: string;
   usageStatisticsEnabled: boolean;
+  usageSummaryRetentionDays: string;
+  usageDetailRetentionDays: string;
+  requestLogRetentionDays: string;
   proxyUrl: string;
   forceModelPrefix: boolean;
   requestRetry: string;
@@ -115,6 +121,9 @@ export const DEFAULT_VISUAL_VALUES: VisualConfigValues = {
   loggingToFile: false,
   logsMaxTotalSizeMb: '',
   usageStatisticsEnabled: false,
+  usageSummaryRetentionDays: '',
+  usageDetailRetentionDays: '',
+  requestLogRetentionDays: '',
   proxyUrl: '',
   forceModelPrefix: false,
   requestRetry: '',

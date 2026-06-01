@@ -9,7 +9,7 @@ import {
   Title,
   Tooltip,
   Legend,
-  Filler
+  Filler,
 } from 'chart.js';
 import { Button } from '@/components/ui/Button';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -31,17 +31,17 @@ import {
   ServiceHealthCard,
   useUsageData,
   useSparklines,
-  useChartData
+  useChartData,
 } from '@/components/usage';
 import {
   getModelNamesFromUsage,
   getApiStats,
   getModelStats,
   getUsageApiOptions,
-  filterUsageByTimeRange,
   filterUsageByApiKey,
-  type UsageTimeRange
+  type UsageTimeRange,
 } from '@/utils/usage';
+import type { UsageQueryParams } from '@/services/api/usage';
 import styles from './UsagePage.module.scss';
 
 // Register Chart.js components
@@ -72,7 +72,12 @@ const TIME_RANGE_OPTIONS: ReadonlyArray<{ value: UsageTimeRange; labelKey: strin
 const HOUR_WINDOW_BY_TIME_RANGE: Record<Exclude<UsageTimeRange, 'all'>, number> = {
   '7h': 7,
   '24h': 24,
-  '7d': 7 * 24
+  '7d': 7 * 24,
+};
+const TIME_RANGE_MS: Record<Exclude<UsageTimeRange, 'all'>, number> = {
+  '7h': 7 * 60 * 60 * 1000,
+  '24h': 24 * 60 * 60 * 1000,
+  '7d': 7 * 24 * 60 * 60 * 1000,
 };
 
 const isUsageTimeRange = (value: unknown): value is UsageTimeRange =>
@@ -137,59 +142,90 @@ export function UsagePage() {
   const isDark = resolvedTheme === 'dark';
   const config = useConfigStore((state) => state.config);
 
+  // Chart lines state
+  const [chartLines, setChartLines] = useState<string[]>(loadChartLines);
+  const [timeRange, setTimeRange] = useState<UsageTimeRange>(loadTimeRange);
+  const [apiFilter, setApiFilter] = useState<string>(loadApiFilter);
+  const [queryAnchorMs, setQueryAnchorMs] = useState(() => Date.now());
+
+  const usageQuery = useMemo<UsageQueryParams>(() => {
+    if (timeRange === 'all') return {};
+    const to = new Date(queryAnchorMs);
+    const from = new Date(queryAnchorMs - TIME_RANGE_MS[timeRange]);
+    return {
+      from: from.toISOString(),
+      to: to.toISOString(),
+    };
+  }, [queryAnchorMs, timeRange]);
+
   // Data hook
   const {
     usage,
+    usageDetails,
+    usageDetailsLoading,
+    usageDetailsError,
+    usageDetailsHasMore,
     loading,
     error,
     lastRefreshedAt,
     modelPrices,
     setModelPrices,
     loadUsage,
+    loadMoreUsageDetails,
     handleExport,
     handleImport,
     handleImportChange,
     importInputRef,
     exporting,
-    importing
-  } = useUsageData();
+    importing,
+  } = useUsageData(usageQuery);
 
-  useHeaderRefresh(loadUsage);
+  const handleRefresh = useCallback(async () => {
+    if (timeRange === 'all') {
+      await loadUsage();
+      return;
+    }
+    setQueryAnchorMs(Date.now());
+  }, [loadUsage, timeRange]);
 
-  // Chart lines state
-  const [chartLines, setChartLines] = useState<string[]>(loadChartLines);
-  const [timeRange, setTimeRange] = useState<UsageTimeRange>(loadTimeRange);
-  const [apiFilter, setApiFilter] = useState<string>(loadApiFilter);
+  useHeaderRefresh(handleRefresh);
 
   const timeRangeOptions = useMemo(
     () =>
       TIME_RANGE_OPTIONS.map((opt) => ({
         value: opt.value,
-        label: t(opt.labelKey)
+        label: t(opt.labelKey),
       })),
     [t]
   );
 
-  const filteredUsage = useMemo(
-    () => {
-      if (!usage) return null;
-      const timeFiltered = filterUsageByTimeRange(usage, timeRange);
-      return filterUsageByApiKey(timeFiltered, apiFilter === ALL_APIS_FILTER ? '' : apiFilter);
-    },
-    [usage, timeRange, apiFilter]
-  );
   const apiFilterOptions = useMemo(() => {
     const options = getUsageApiOptions(usage).map((option) => ({
       value: option.value,
-      label: option.label
+      label: option.label,
     }));
     return [{ value: ALL_APIS_FILTER, label: t('usage_stats.api_filter_all') }, ...options];
   }, [usage, t]);
-  const hourWindowHours =
-    timeRange === 'all' ? undefined : HOUR_WINDOW_BY_TIME_RANGE[timeRange];
+  const effectiveApiFilter =
+    apiFilter === ALL_APIS_FILTER || apiFilterOptions.some((option) => option.value === apiFilter)
+      ? apiFilter
+      : ALL_APIS_FILTER;
+  const filteredUsage = useMemo(() => {
+    if (!usage) return null;
+    return filterUsageByApiKey(
+      usage,
+      effectiveApiFilter === ALL_APIS_FILTER ? '' : effectiveApiFilter
+    );
+  }, [usage, effectiveApiFilter]);
+  const hourWindowHours = timeRange === 'all' ? undefined : HOUR_WINDOW_BY_TIME_RANGE[timeRange];
 
   const handleChartLinesChange = useCallback((lines: string[]) => {
     setChartLines(normalizeChartLines(lines));
+  }, []);
+
+  const handleTimeRangeChange = useCallback((value: string) => {
+    setTimeRange(value as UsageTimeRange);
+    setQueryAnchorMs(Date.now());
   }, []);
 
   useEffect(() => {
@@ -225,23 +261,11 @@ export function UsagePage() {
     }
   }, [apiFilter]);
 
-  useEffect(() => {
-    if (apiFilter === ALL_APIS_FILTER) return;
-    if (!apiFilterOptions.some((option) => option.value === apiFilter)) {
-      setApiFilter(ALL_APIS_FILTER);
-    }
-  }, [apiFilter, apiFilterOptions]);
-
   const nowMs = lastRefreshedAt?.getTime() ?? 0;
 
   // Sparklines hook
-  const {
-    requestsSparkline,
-    tokensSparkline,
-    rpmSparkline,
-    tpmSparkline,
-    costSparkline
-  } = useSparklines({ usage: filteredUsage, loading, nowMs });
+  const { requestsSparkline, tokensSparkline, rpmSparkline, tpmSparkline, costSparkline } =
+    useSparklines({ usage: filteredUsage, loading, nowMs });
 
   // Chart data hook
   const {
@@ -252,7 +276,7 @@ export function UsagePage() {
     requestsChartData,
     tokensChartData,
     requestsChartOptions,
-    tokensChartOptions
+    tokensChartOptions,
   } = useChartData({ usage: filteredUsage, chartLines, isDark, isMobile, hourWindowHours });
 
   // Derived data
@@ -286,7 +310,7 @@ export function UsagePage() {
             <Select
               value={timeRange}
               options={timeRangeOptions}
-              onChange={(value) => setTimeRange(value as UsageTimeRange)}
+              onChange={handleTimeRangeChange}
               className={styles.timeRangeSelectControl}
               ariaLabel={t('usage_stats.range_filter')}
               fullWidth={false}
@@ -295,7 +319,7 @@ export function UsagePage() {
           <div className={styles.timeRangeGroup}>
             <span className={styles.timeRangeLabel}>{t('usage_stats.api_filter')}</span>
             <Select
-              value={apiFilter}
+              value={effectiveApiFilter}
               options={apiFilterOptions}
               onChange={(value) => setApiFilter(value)}
               className={styles.timeRangeSelectControl}
@@ -324,7 +348,7 @@ export function UsagePage() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => void loadUsage().catch(() => {})}
+            onClick={() => void handleRefresh().catch(() => {})}
             disabled={loading || exporting || importing}
           >
             {loading ? t('common.loading') : t('usage_stats.refresh')}
@@ -357,7 +381,7 @@ export function UsagePage() {
           tokens: tokensSparkline,
           rpm: rpmSparkline,
           tpm: tpmSparkline,
-          cost: costSparkline
+          cost: costSparkline,
         }}
       />
 
@@ -370,7 +394,7 @@ export function UsagePage() {
       />
 
       {/* Service Health */}
-      <ServiceHealthCard usage={usage} loading={loading} />
+      <ServiceHealthCard details={usageDetails} loading={loading || usageDetailsLoading} />
 
       {/* Charts Grid */}
       <div className={styles.chartsGrid}>
@@ -422,8 +446,12 @@ export function UsagePage() {
       </div>
 
       <RequestEventsDetailsCard
-        usage={filteredUsage}
+        details={usageDetails}
         loading={loading}
+        detailsLoading={usageDetailsLoading}
+        detailsError={usageDetailsError}
+        hasMore={usageDetailsHasMore}
+        onLoadMore={loadMoreUsageDetails}
         geminiKeys={config?.geminiApiKeys || []}
         claudeConfigs={config?.claudeApiKeys || []}
         codexConfigs={config?.codexApiKeys || []}

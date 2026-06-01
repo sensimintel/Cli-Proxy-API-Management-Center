@@ -23,6 +23,9 @@ export interface Config {
   requestRetry?: number;
   quotaExceeded?: QuotaExceededConfig;
   usageStatisticsEnabled?: boolean;
+  usageSummaryRetentionDays?: number;
+  usageDetailRetentionDays?: number;
+  requestLogRetentionDays?: number;
   requestLog?: boolean;
   loggingToFile?: boolean;
   logsMaxTotalSizeMb?: number;
@@ -46,6 +49,9 @@ export type RawConfigSection =
   | 'request-retry'
   | 'quota-exceeded'
   | 'usage-statistics-enabled'
+  | 'usage-summary-retention-days'
+  | 'usage-detail-retention-days'
+  | 'request-log-retention-days'
   | 'request-log'
   | 'logging-to-file'
   | 'logs-max-total-size-mb'

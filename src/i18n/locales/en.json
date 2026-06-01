@@ -1023,6 +1023,7 @@
     "request_events_no_result_title": "No matching events",
     "request_events_no_result_desc": "Try different filters or clear the current filters.",
     "request_events_count": "{{count}} events",
+    "request_events_load_more": "Load more",
     "request_events_limit_hint": "Showing {{shown}} of {{total}} events to keep rendering responsive.",
     "input_tokens": "Input Tokens",
     "output_tokens": "Output Tokens",
@@ -1224,7 +1225,10 @@
           "logging_to_file_desc": "Save logs to files",
           "usage_statistics": "Usage Statistics",
           "usage_statistics_desc": "Collect usage statistics",
-          "logs_max_size": "Log File Size Limit (MB)"
+          "logs_max_size": "Log File Size Limit (MB)",
+          "usage_summary_retention": "Usage Summary Retention (days)",
+          "usage_detail_retention": "Usage Detail Retention (days)",
+          "request_log_retention": "Request Log Retention (days)"
         },
         "network": {
           "title": "Network Configuration",

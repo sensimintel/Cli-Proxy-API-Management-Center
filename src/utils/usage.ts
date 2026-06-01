@@ -57,6 +57,10 @@ export interface ModelPrice {
 }
 
 export interface UsageDetail {
+  request_id?: string;
+  endpoint?: string;
+  api_key?: string;
+  api_key_name?: string;
   timestamp: string;
   source: string;
   auth_index: string | number | null;
@@ -629,6 +633,51 @@ export function formatUsd(value: number): string {
 const usageDetailsCache = new WeakMap<object, UsageDetail[]>();
 const usageDetailsWithEndpointCache = new WeakMap<object, UsageDetailWithEndpoint[]>();
 
+type NormalizeSourceFn = (value: unknown) => string;
+
+const readStringField = (record: Record<string, unknown>, keys: string[]): string | undefined => {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+  }
+  return undefined;
+};
+
+const normalizeUsageDetailRecord = (
+  detailRaw: Record<string, unknown>,
+  modelName: string,
+  normalizeSource: NormalizeSourceFn,
+  endpoint?: string
+): UsageDetail | null => {
+  if (typeof detailRaw.timestamp !== 'string') return null;
+  const timestamp = detailRaw.timestamp;
+  const timestampMs = parseTimestampMs(timestamp);
+  const tokensRaw = isRecord(detailRaw.tokens) ? detailRaw.tokens : {};
+  const latencyMs = extractLatencyMs(detailRaw);
+  const resolvedModel = readStringField(detailRaw, ['model', 'Model']) || modelName;
+  const resolvedEndpoint = readStringField(detailRaw, ['endpoint', 'Endpoint']) || endpoint;
+
+  return {
+    request_id: readStringField(detailRaw, ['request_id', 'requestId', 'RequestID']),
+    endpoint: resolvedEndpoint,
+    api_key: readStringField(detailRaw, ['api_key', 'apiKey', 'APIKey']),
+    api_key_name: readStringField(detailRaw, ['api_key_name', 'apiKeyName', 'APIKeyName']),
+    timestamp,
+    source: normalizeSource(detailRaw.source),
+    auth_index: (detailRaw?.auth_index ??
+      detailRaw?.authIndex ??
+      detailRaw?.AuthIndex ??
+      null) as UsageDetail['auth_index'],
+    latency_ms: latencyMs ?? undefined,
+    tokens: tokensRaw as unknown as UsageDetail['tokens'],
+    failed: detailRaw.failed === true,
+    __modelName: resolvedModel,
+    __timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
+  };
+};
+
 /**
  * 从使用数据中收集所有请求明细
  */
@@ -672,25 +721,9 @@ export function collectUsageDetails(usageData: unknown): UsageDetail[] {
       const modelDetails = Array.isArray(modelDetailsRaw) ? modelDetailsRaw : [];
 
       modelDetails.forEach((detailRaw) => {
-        if (!isRecord(detailRaw) || typeof detailRaw.timestamp !== 'string') return;
-        const timestamp = detailRaw.timestamp;
-        const timestampMs = parseTimestampMs(timestamp);
-        const tokensRaw = isRecord(detailRaw.tokens) ? detailRaw.tokens : {};
-        const latencyMs = extractLatencyMs(detailRaw);
-        details.push({
-          timestamp,
-          source: normalizeSource(detailRaw.source),
-          auth_index:
-            (detailRaw?.auth_index ??
-              detailRaw?.authIndex ??
-              detailRaw?.AuthIndex ??
-              null) as UsageDetail['auth_index'],
-          latency_ms: latencyMs ?? undefined,
-          tokens: tokensRaw as unknown as UsageDetail['tokens'],
-          failed: detailRaw.failed === true,
-          __modelName: modelName,
-          __timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
-        });
+        if (!isRecord(detailRaw)) return;
+        const detail = normalizeUsageDetailRecord(detailRaw, modelName, normalizeSource);
+        if (detail) details.push(detail);
       });
     });
   });
@@ -749,27 +782,15 @@ export function collectUsageDetailsWithEndpoint(usageData: unknown): UsageDetail
       const modelDetails = Array.isArray(modelDetailsRaw) ? modelDetailsRaw : [];
 
       modelDetails.forEach((detailRaw) => {
-        if (!isRecord(detailRaw) || typeof detailRaw.timestamp !== 'string') return;
-        const timestamp = detailRaw.timestamp;
-        const timestampMs = parseTimestampMs(timestamp);
-        const tokensRaw = isRecord(detailRaw.tokens) ? detailRaw.tokens : {};
-        const latencyMs = extractLatencyMs(detailRaw);
+        if (!isRecord(detailRaw)) return;
+        const detail = normalizeUsageDetailRecord(detailRaw, modelName, normalizeSource, endpoint);
+        if (!detail) return;
         details.push({
-          timestamp,
-          source: normalizeSource(detailRaw.source),
-          auth_index:
-            (detailRaw?.auth_index ??
-              detailRaw?.authIndex ??
-              detailRaw?.AuthIndex ??
-              null) as UsageDetail['auth_index'],
-          latency_ms: latencyMs ?? undefined,
-          tokens: tokensRaw as unknown as UsageDetail['tokens'],
-          failed: detailRaw.failed === true,
-          __modelName: modelName,
-          __endpoint: endpoint,
+          ...detail,
+          __endpoint: detail.endpoint || endpoint,
           __endpointMethod: endpointMethod,
           __endpointPath: endpointPath,
-          __timestampMs: Number.isNaN(timestampMs) ? 0 : timestampMs,
+          __timestampMs: detail.__timestampMs ?? 0,
         });
       });
     });
@@ -779,6 +800,31 @@ export function collectUsageDetailsWithEndpoint(usageData: unknown): UsageDetail
     usageDetailsWithEndpointCache.set(cacheKey, details);
   }
   return details;
+}
+
+export function normalizeUsageEvents(events: unknown[]): UsageDetail[] {
+  const sourceCache = new Map<string, string>();
+  const normalizeSource = (value: unknown): string => {
+    const raw =
+      typeof value === 'string'
+        ? value
+        : value === null || value === undefined
+          ? ''
+          : String(value);
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    const cached = sourceCache.get(trimmed);
+    if (cached !== undefined) return cached;
+    const normalized = normalizeUsageSourceId(trimmed);
+    sourceCache.set(trimmed, normalized);
+    return normalized;
+  };
+
+  return events
+    .map((event) =>
+      isRecord(event) ? normalizeUsageDetailRecord(event, '', normalizeSource) : null
+    )
+    .filter((event): event is UsageDetail => event !== null);
 }
 
 /**
@@ -812,7 +858,19 @@ export function calculateLatencyStats(usageData: unknown): LatencyStats {
 export function calculateTokenBreakdown(usageData: unknown): TokenBreakdown {
   const details = collectUsageDetails(usageData);
   if (!details.length) {
-    return { cacheReadTokens: 0, cacheCreationTokens: 0, cachedTokens: 0, reasoningTokens: 0 };
+    const usageRecord = isRecord(usageData) ? usageData : null;
+    const cacheReadTokens = readNonNegativeNumber(usageRecord?.cache_read_input_tokens);
+    const cacheCreationTokens = readNonNegativeNumber(usageRecord?.cache_creation_input_tokens);
+    const cachedTokens = Math.max(
+      readNonNegativeNumber(usageRecord?.cached_tokens),
+      cacheReadTokens + cacheCreationTokens
+    );
+    return {
+      cacheReadTokens,
+      cacheCreationTokens,
+      cachedTokens,
+      reasoningTokens: readNonNegativeNumber(usageRecord?.reasoning_tokens),
+    };
   }
 
   let cacheReadTokens = 0;
@@ -920,8 +978,7 @@ export function calculateCost(
   const promptTokens = Math.max(inputTokens - cacheReadTokens - cacheCreationTokens, 0);
 
   const promptCost = (promptTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.prompt) || 0);
-  const cacheReadCost =
-    (cacheReadTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.cache_read) || 0);
+  const cacheReadCost = (cacheReadTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.cache_read) || 0);
   const cacheCreationCost =
     (cacheCreationTokens / TOKENS_PER_PRICE_UNIT) * (Number(price.cache_creation) || 0);
   const completionCost =
@@ -1328,7 +1385,7 @@ export function buildDailySeriesByModel(
   let hasData = false;
 
   if (!details.length) {
-    return { labels: [], dataByModel: new Map(), hasData };
+    return buildDailySummarySeriesByModel(usageData, metric);
   }
 
   details.forEach((detail) => {
@@ -1363,6 +1420,55 @@ export function buildDailySeriesByModel(
   });
 
   return { labels, dataByModel, hasData };
+}
+
+function buildDailySummarySeriesByModel(
+  usageData: unknown,
+  metric: 'requests' | 'tokens'
+): {
+  labels: string[];
+  dataByModel: Map<string, number[]>;
+  hasData: boolean;
+} {
+  const usageRecord = isRecord(usageData) ? usageData : null;
+  const dataByModel = new Map<string, number[]>();
+  if (!usageRecord) {
+    return { labels: [], dataByModel, hasData: false };
+  }
+
+  if (metric === 'requests') {
+    const requestsByDay = isRecord(usageRecord.requests_by_day)
+      ? usageRecord.requests_by_day
+      : null;
+    if (!requestsByDay) return { labels: [], dataByModel, hasData: false };
+    const labels = Object.keys(requestsByDay).sort();
+    const data = labels.map((label) => readNonNegativeNumber(requestsByDay[label]));
+    dataByModel.set('all', data);
+    return { labels, dataByModel, hasData: data.some((value) => value > 0) };
+  }
+
+  const modelTokensByDay = isRecord(usageRecord.model_tokens_by_day)
+    ? usageRecord.model_tokens_by_day
+    : null;
+  if (!modelTokensByDay) return { labels: [], dataByModel, hasData: false };
+  const labels = Object.keys(modelTokensByDay).sort();
+  labels.forEach((label, index) => {
+    const models = isRecord(modelTokensByDay[label]) ? modelTokensByDay[label] : null;
+    if (!models) return;
+    Object.entries(models).forEach(([modelName, tokenStats]) => {
+      if (!dataByModel.has(modelName)) {
+        dataByModel.set(modelName, new Array(labels.length).fill(0));
+      }
+      dataByModel.get(modelName)![index] = readNonNegativeNumber(
+        isRecord(tokenStats) ? tokenStats.total_tokens : 0
+      );
+    });
+  });
+  return {
+    labels,
+    dataByModel,
+    hasData: Array.from(dataByModel.values()).some((values) => values.some((value) => value > 0)),
+  };
 }
 
 export interface ChartDataset {
@@ -1916,6 +2022,40 @@ export function buildDailyTokenBreakdown(usageData: unknown): TokenBreakdownSeri
   const details = collectUsageDetails(usageData);
   const dayMap: Record<string, Record<TokenCategory, number>> = {};
   let hasData = false;
+
+  if (!details.length) {
+    const usageRecord = isRecord(usageData) ? usageData : null;
+    const tokenStatsByDay = isRecord(usageRecord?.token_stats_by_day)
+      ? usageRecord.token_stats_by_day
+      : null;
+    if (tokenStatsByDay) {
+      const labels = Object.keys(tokenStatsByDay).sort();
+      const dataByCategory: Record<TokenCategory, number[]> = {
+        input: [],
+        output: [],
+        cache_read: [],
+        cache_creation: [],
+        reasoning: [],
+      };
+      labels.forEach((label) => {
+        const tokens = isRecord(tokenStatsByDay[label]) ? tokenStatsByDay[label] : {};
+        const input = readNonNegativeNumber(tokens.input_tokens);
+        const output = readNonNegativeNumber(tokens.output_tokens);
+        const cacheRead = readNonNegativeNumber(tokens.cache_read_input_tokens);
+        const cacheCreation = readNonNegativeNumber(tokens.cache_creation_input_tokens);
+        const reasoning = readNonNegativeNumber(tokens.reasoning_tokens);
+        dataByCategory.input.push(input);
+        dataByCategory.output.push(output);
+        dataByCategory.cache_read.push(cacheRead);
+        dataByCategory.cache_creation.push(cacheCreation);
+        dataByCategory.reasoning.push(reasoning);
+        if (input || output || cacheRead || cacheCreation || reasoning) {
+          hasData = true;
+        }
+      });
+      return { labels, dataByCategory, hasData };
+    }
+  }
 
   details.forEach((detail) => {
     const timestamp =
